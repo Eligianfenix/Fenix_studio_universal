@@ -47,6 +47,52 @@ class PreIngestionEngineTest {
     }
 
     @Test
+    fun `a 40 page programme reaches the engine whole and is not truncated`() = runBlocking {
+        val result = engine.prepare(sourceOf("programa-40.txt", fortyPagePlainText().toByteArray()))
+
+        assertEquals(DocumentIngestionVerdict.TEXT_LAYER_NATIVE, result.verdict)
+        assertEquals(40, result.totalPages)
+        val document = result.document!!
+        assertEquals(40, document.pages.size)
+        assertTrue(document.fullText.contains(LAST_PAGE_MARKER))
+        assertTrue(document.pages.last().text.startsWith(LAST_PAGE_MARKER))
+    }
+
+    @Test
+    fun `an oversized text is reported as TOO_LARGE, not corrupt`() = runBlocking {
+        val engine = PreIngestionEngine(
+            extractionEngine = DocumentExtractionEngine(
+                extractors = listOf(PlainTextDocumentExtractor(maxCharacters = 64)),
+            ),
+        )
+        val source = sourceOf("grande.txt", "x".repeat(65).toByteArray())
+
+        val result = engine.prepare(source)
+
+        assertEquals(DocumentIngestionVerdict.TOO_LARGE, result.verdict)
+        assertTrue(result.warningMessage!!.contains("64"))
+        assertNull(result.document)
+        assertFalse(result.isReadyForIngestion)
+    }
+
+    @Test
+    fun `an oversized pdf is reported as TOO_LARGE, not corrupt`() = runBlocking {
+        val engine = PreIngestionEngine(
+            extractionEngine = DocumentExtractionEngine(
+                extractors = listOf(PdfDocumentExtractor(ocrEngine = null, maxFileBytes = 1_048_576)),
+            ),
+        )
+        val source = sourceOf("grande.pdf", ByteArray(1_048_577))
+
+        val result = engine.prepare(source)
+
+        assertEquals(DocumentIngestionVerdict.TOO_LARGE, result.verdict)
+        assertTrue(result.warningMessage!!.contains("1 MiB"))
+        assertNull(result.document)
+        assertFalse(result.isReadyForIngestion)
+    }
+
+    @Test
     fun `the same file twice is detected by sha256 before extracting again`() = runBlocking {
         val bytes = docxOf("Unidad 1", "Contenido suficientemente largo como para tener densidad de texto.")
         val first = engine.prepare(sourceOf("programa.docx", bytes))
@@ -133,6 +179,21 @@ class PreIngestionEngineTest {
         DocumentSource(fileName = name, sizeBytes = bytes.size.toLong()) {
             ByteArrayInputStream(bytes)
         }
+
+    /**
+     * TXT sintético de exactamente 40 páginas lógicas (bloques de 3_000 caracteres de
+     * [MarkupText.chunkIntoPages]): 39 de relleno + una última página marcada.
+     */
+    private fun fortyPagePlainText(): String {
+        val lastPage = LAST_PAGE_MARKER + "x".repeat(PAGE_CHARACTER_LIMIT - LAST_PAGE_MARKER.length)
+        val firstPages = "a".repeat(PAGE_CHARACTER_LIMIT * 39)
+        return firstPages + lastPage
+    }
+
+    private companion object {
+        const val PAGE_CHARACTER_LIMIT = 3_000
+        const val LAST_PAGE_MARKER = "ULTIMA-PAGINA-40-CONTENIDO-FINAL"
+    }
 
     private fun docxOf(vararg paragraphs: String): ByteArray {
         val body = paragraphs.joinToString("") { text ->

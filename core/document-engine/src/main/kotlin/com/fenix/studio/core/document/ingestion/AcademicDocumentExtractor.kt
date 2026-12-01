@@ -28,7 +28,8 @@ interface AcademicDocumentExtractor {
     val formats: Set<AcademicDocumentFormat>
 
     /**
-     * @param maxPages tope de páginas a leer en esta pasada de triaje. Los extractores
+     * @param maxPages límite de páginas a leer en esta pasada (control de batching/rango),
+     *   no un tope de triaje. `Int.MAX_VALUE` significa "completo". Los extractores
      *   pueden devolver menos; nunca deben cargar el documento completo en RAM.
      */
     suspend fun extract(source: DocumentSource, maxPages: Int): ExtractedContent
@@ -44,12 +45,30 @@ internal object ZipSafetyLimits {
 /**
  * Lector acotado de entradas ZIP. Evita zip bombs y mantiene el consumo de RAM bajo:
  * solo se materializan las entradas pedidas y con un tope de bytes.
+ *
+ * Al superar un tope lanza [DocumentTooLargeException] con el nombre de la entrada:
+ * nunca devuelve bytes truncados como si fueran el contenido completo.
  */
 internal object BoundedZipReader {
 
     fun readSelectedEntries(
         source: DocumentSource,
         shouldRead: (entryName: String) -> Boolean,
+    ): LinkedHashMap<String, String> = readSelectedEntries(
+        source = source,
+        shouldRead = shouldRead,
+        maxEntryBytes = ZipSafetyLimits.MAX_ENTRY_BYTES,
+        maxTotalBytes = ZipSafetyLimits.MAX_TOTAL_BYTES,
+        maxEntries = ZipSafetyLimits.MAX_ENTRIES,
+    )
+
+    /** Variante con límites inyectables para tests; en producción se usan los de [ZipSafetyLimits]. */
+    internal fun readSelectedEntries(
+        source: DocumentSource,
+        shouldRead: (entryName: String) -> Boolean,
+        maxEntryBytes: Long,
+        maxTotalBytes: Long,
+        maxEntries: Int = ZipSafetyLimits.MAX_ENTRIES,
     ): LinkedHashMap<String, String> {
         val result = LinkedHashMap<String, String>()
         var totalBytes = 0L
@@ -60,15 +79,25 @@ internal object BoundedZipReader {
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     entries++
-                    if (entries > ZipSafetyLimits.MAX_ENTRIES) break
+                    if (entries > maxEntries) {
+                        throw DocumentTooLargeException(
+                            "El archivo comprimido tiene más de $maxEntries entradas " +
+                                "y no se puede procesar completo.",
+                        )
+                    }
                     val name = entry.name
                     if (entry.isDirectory || !shouldRead(name)) {
                         zip.closeEntry()
                         continue
                     }
-                    val bytes = readBounded(zip, ZipSafetyLimits.MAX_ENTRY_BYTES)
+                    val bytes = readBounded(zip, maxEntryBytes, name)
                     totalBytes += bytes.size
-                    if (totalBytes > ZipSafetyLimits.MAX_TOTAL_BYTES) break
+                    if (totalBytes > maxTotalBytes) {
+                        throw DocumentTooLargeException(
+                            "El archivo comprimido supera los $maxTotalBytes bytes totales " +
+                                "y no se puede procesar completo (entrada '$name').",
+                        )
+                    }
                     result[name] = bytes.toString(Charsets.UTF_8)
                     zip.closeEntry()
                 }
@@ -77,16 +106,20 @@ internal object BoundedZipReader {
         return result
     }
 
-    private fun readBounded(input: java.io.InputStream, maxBytes: Long): ByteArray {
+    private fun readBounded(input: java.io.InputStream, maxBytes: Long, entryName: String): ByteArray {
         val output = java.io.ByteArrayOutputStream(minOf(maxBytes, 64L * 1024).toInt())
         val buffer = ByteArray(8 * 1024)
         var readTotal = 0L
-        while (readTotal < maxBytes) {
+        while (true) {
             val read = input.read(buffer)
             if (read <= 0) break
-            val allowed = minOf(read.toLong(), maxBytes - readTotal).toInt()
-            output.write(buffer, 0, allowed)
-            readTotal += allowed
+            if (readTotal + read > maxBytes) {
+                throw DocumentTooLargeException(
+                    "La entrada '$entryName' supera los $maxBytes bytes y no se puede procesar completo.",
+                )
+            }
+            output.write(buffer, 0, read)
+            readTotal += read
         }
         return output.toByteArray()
     }

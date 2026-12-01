@@ -25,6 +25,8 @@ enum class DocumentIngestionVerdict {
     CORRUPT_OR_EMPTY,
     /** El formato no está soportado por el motor de esta instalación. */
     UNSUPPORTED_FORMAT,
+    /** El documento supera un límite de seguridad (tamaño/entradas) y no se puede procesar. */
+    TOO_LARGE,
 }
 
 /**

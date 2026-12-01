@@ -77,7 +77,8 @@ data class PreIngestionUiState(
 
     val failedCount: Int get() = items.count {
         it.verdict == DocumentIngestionVerdict.CORRUPT_OR_EMPTY ||
-            it.verdict == DocumentIngestionVerdict.UNSUPPORTED_FORMAT
+            it.verdict == DocumentIngestionVerdict.UNSUPPORTED_FORMAT ||
+            it.verdict == DocumentIngestionVerdict.TOO_LARGE
     }
 
     val suspiciousCount: Int get() = items.count { it.isSuspicious }
@@ -102,6 +103,7 @@ fun PreIngestionOutcome.toUi(picked: PickedDocument): PreIngestionFileUi = PreIn
         DocumentIngestionVerdict.DUPLICATE_SHA256 -> "Ya lo tenías"
         DocumentIngestionVerdict.CORRUPT_OR_EMPTY -> "No se pudo leer"
         DocumentIngestionVerdict.UNSUPPORTED_FORMAT -> "Formato no soportado"
+        DocumentIngestionVerdict.TOO_LARGE -> "Demasiado grande"
     },
     totalPages = totalPages,
     characterDensityPerPage = characterDensityPerPage,

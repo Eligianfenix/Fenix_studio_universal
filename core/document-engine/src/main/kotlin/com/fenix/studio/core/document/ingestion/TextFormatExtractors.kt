@@ -10,7 +10,12 @@
 
 package com.fenix.studio.core.document.ingestion
 
-/** Texto plano, Markdown, código fuente y HTML: lectura directa con buffer acotado. */
+/**
+ * Texto plano, Markdown, código fuente y HTML: lectura directa con buffer acotado.
+ *
+ * Nunca devuelve contenido parcial: si el archivo supera [maxCharacters], lanza
+ * [DocumentTooLargeException] en vez de truncar.
+ */
 class PlainTextDocumentExtractor(
     override val formats: Set<AcademicDocumentFormat> = setOf(
         AcademicDocumentFormat.PLAIN_TEXT,
@@ -18,7 +23,7 @@ class PlainTextDocumentExtractor(
         AcademicDocumentFormat.SOURCE_CODE,
         AcademicDocumentFormat.HTML,
     ),
-    private val maxCharacters: Int = 2_000_000,
+    internal val maxCharacters: Int = MAX_PLAIN_TEXT_CHARACTERS,
 ) : AcademicDocumentExtractor {
 
     override suspend fun extract(source: DocumentSource, maxPages: Int): ExtractedContent {
@@ -27,9 +32,15 @@ class PlainTextDocumentExtractor(
             val buffer = CharArray(8 * 1024)
             val builder = StringBuilder(minOf(maxCharacters, 64 * 1024))
             var total = 0
-            while (total < maxCharacters) {
+            while (true) {
                 val read = reader.read(buffer)
                 if (read <= 0) break
+                if (total + read > maxCharacters) {
+                    throw DocumentTooLargeException(
+                        "El texto de '${source.fileName}' supera los $maxCharacters caracteres " +
+                            "y no se puede procesar completo en este dispositivo.",
+                    )
+                }
                 builder.append(buffer, 0, read)
                 total += read
             }
@@ -46,22 +57,19 @@ class PlainTextDocumentExtractor(
             .take(if (maxPages <= 0) Int.MAX_VALUE else maxPages)
             .mapIndexed { index, pageText -> RawDocumentPage(index + 1, pageText) }
 
-        val warnings = buildList {
-            if (raw.length >= maxCharacters) {
-                add("El archivo supera ${maxCharacters / 1000} mil caracteres: se leyó solo el inicio.")
-            }
-        }
-
         return ExtractedContent(
             pages = pages,
             totalPages = pages.size.coerceAtLeast(1),
             mode = if (text.isBlank()) ExtractionMode.UNSUPPORTED else ExtractionMode.NATIVE_TEXT,
-            warnings = warnings,
+            warnings = emptyList(),
         )
     }
 
-    private companion object {
-        val HTML_BLOCK_TAGS = setOf(
+    companion object {
+        /** Tope de seguridad (64 Mi caracteres). No trunca: al superarlo se lanza [DocumentTooLargeException]. */
+        const val MAX_PLAIN_TEXT_CHARACTERS: Int = 64 * 1024 * 1024
+
+        private val HTML_BLOCK_TAGS = setOf(
             "p", "div", "br", "li", "tr", "section", "article", "header", "footer",
             "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "table",
         )

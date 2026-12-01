@@ -24,12 +24,16 @@ import java.io.FileOutputStream
 /** Imagen suelta (foto de apunte, pizarra): requiere OCR local. */
 class ImageDocumentExtractor(
     private val ocrEngine: LocalOcrEngine?,
-    private val maxBytes: Int = 16 * 1024 * 1024,
+    internal val maxBytes: Int = 16 * 1024 * 1024,
 ) : AcademicDocumentExtractor {
 
     override val formats: Set<AcademicDocumentFormat> = setOf(AcademicDocumentFormat.IMAGE)
 
     override suspend fun extract(source: DocumentSource, maxPages: Int): ExtractedContent {
+        // Valida el tamaño antes que nada: una imagen > maxBytes debe dar TooLarge,
+        // incluso cuando no hay motor OCR (no debe reportarse como "necesita OCR").
+        val bytes = readBoundedImageBytes(source)
+
         if (ocrEngine == null) {
             return ExtractedContent(
                 pages = emptyList(),
@@ -42,18 +46,6 @@ class ImageDocumentExtractor(
             )
         }
 
-        val bytes = source.openStream().use { stream ->
-            val buffer = java.io.ByteArrayOutputStream()
-            val chunk = ByteArray(8 * 1024)
-            var total = 0
-            while (total < maxBytes) {
-                val read = stream.read(chunk)
-                if (read <= 0) break
-                buffer.write(chunk, 0, read)
-                total += read
-            }
-            buffer.toByteArray()
-        }
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             ?: return ExtractedContent(
                 pages = emptyList(),
@@ -80,6 +72,30 @@ class ImageDocumentExtractor(
             bitmap.recycle()
         }
     }
+
+    /**
+     * Lee la imagen completa hasta [maxBytes]. Si la supera lanza [DocumentTooLargeException]:
+     * nunca devuelve bytes truncados como si fueran la imagen completa.
+     */
+    internal fun readBoundedImageBytes(source: DocumentSource): ByteArray =
+        source.openStream().use { stream ->
+            val buffer = java.io.ByteArrayOutputStream()
+            val chunk = ByteArray(8 * 1024)
+            var total = 0
+            while (true) {
+                val read = stream.read(chunk)
+                if (read <= 0) break
+                if (total + read > maxBytes) {
+                    throw DocumentTooLargeException(
+                        "La imagen '${source.fileName}' supera los ${maxBytes / (1024 * 1024)} MiB " +
+                            "y no se puede procesar en este dispositivo.",
+                    )
+                }
+                buffer.write(chunk, 0, read)
+                total += read
+            }
+            buffer.toByteArray()
+        }
 }
 
 /**
@@ -90,7 +106,7 @@ class ImageDocumentExtractor(
  */
 class PdfDocumentExtractor(
     private val ocrEngine: LocalOcrEngine?,
-    private val maxFileBytes: Long = 160L * 1024 * 1024,
+    internal val maxFileBytes: Long = 160L * 1024 * 1024,
 ) : AcademicDocumentExtractor {
 
     override val formats: Set<AcademicDocumentFormat> = setOf(AcademicDocumentFormat.PDF)
@@ -101,7 +117,7 @@ class PdfDocumentExtractor(
                 pages = emptyList(),
                 totalPages = 0,
                 mode = ExtractionMode.UNSUPPORTED,
-                warnings = listOf("No se pudo preparar el PDF para lectura (archivo vacío o demasiado grande)."),
+                warnings = listOf("No se pudo preparar el PDF para lectura (archivo vacío)."),
             )
 
         return try {
@@ -230,23 +246,32 @@ class PdfDocumentExtractor(
     private fun copyToTempFile(source: DocumentSource, maxBytes: Long): File? {
         val tempFile = runCatching { File.createTempFile("fenix_pdf_", ".pdf") }.getOrNull() ?: return null
         return try {
+            var total = 0L
             source.openStream().use { input ->
                 FileOutputStream(tempFile).use { output ->
                     val buffer = ByteArray(64 * 1024)
-                    var total = 0L
-                    while (total < maxBytes) {
+                    while (true) {
                         val read = input.read(buffer)
                         if (read <= 0) break
+                        if (total + read > maxBytes) {
+                            throw DocumentTooLargeException(
+                                "El PDF '${source.fileName}' supera los ${maxBytes / (1024 * 1024)} MiB " +
+                                    "y no se puede procesar en este dispositivo.",
+                            )
+                        }
                         output.write(buffer, 0, read)
                         total += read
                     }
-                    if (total == 0L) {
-                        tempFile.delete()
-                        return null
-                    }
                 }
             }
+            if (total == 0L) {
+                tempFile.delete()
+                return null
+            }
             tempFile
+        } catch (error: DocumentTooLargeException) {
+            tempFile.delete()
+            throw error
         } catch (error: Exception) {
             tempFile.delete()
             null

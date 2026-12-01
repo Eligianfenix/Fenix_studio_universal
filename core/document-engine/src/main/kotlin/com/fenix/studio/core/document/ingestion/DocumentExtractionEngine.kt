@@ -28,6 +28,13 @@ sealed interface DocumentExtractionOutcome {
         val message: String,
     ) : DocumentExtractionOutcome
 
+    /** El documento supera un límite de seguridad y no se procesó (nunca éxito parcial). */
+    data class TooLarge(
+        val fileName: String,
+        val sha256Hex: String,
+        val message: String,
+    ) : DocumentExtractionOutcome
+
     data class Failed(
         val fileName: String,
         val sha256Hex: String?,
@@ -46,7 +53,6 @@ sealed interface DocumentExtractionOutcome {
  */
 class DocumentExtractionEngine(
     private val extractors: List<AcademicDocumentExtractor> = defaultExtractors(),
-    private val maxSamplePages: Int = PreIngestionGuardian.MAX_TOC_SCAN_PAGES,
 ) {
 
     private val byFormat: Map<AcademicDocumentFormat, AcademicDocumentExtractor> =
@@ -73,9 +79,17 @@ class DocumentExtractionEngine(
         source.openStream().use { input -> digest(input) }
     }.getOrNull()
 
+    /**
+     * Extrae el documento completo por defecto ([Int.MAX_VALUE], sin tope de páginas).
+     *
+     * [maxPages] es solo un control de pasada/rango para limitar cuántas páginas se
+     * materializan en esta llamada (por ejemplo, un recorte por rango); no es el triaje
+     * de candidatos. El triaje de las 3 primeras páginas de un PDF candidato lo hace
+     * otra etapa (`DocumentCandidateExtractor`), nunca este motor.
+     */
     suspend fun extract(
         source: DocumentSource,
-        maxPages: Int = maxSamplePages,
+        maxPages: Int = Int.MAX_VALUE,
     ): DocumentExtractionOutcome = withContext(Dispatchers.IO) {
         val format = detectFormat(source)
         val sha256 = computeSha256Hex(source)
@@ -102,15 +116,22 @@ class DocumentExtractionEngine(
                 message = "Esta instalación no tiene extractor para ${format.displayLabel}.",
             )
 
-        val content = runCatching { extractor.extract(source, maxPages) }
-            .getOrElse { error ->
-                return@withContext DocumentExtractionOutcome.Failed(
-                    fileName = source.fileName,
-                    sha256Hex = sha256,
-                    message = "No se pudo leer '${source.fileName}': " +
-                        (error.message ?: "formato dañado o protegido") + ".",
-                )
-            }
+        val content = try {
+            extractor.extract(source, maxPages)
+        } catch (error: DocumentTooLargeException) {
+            return@withContext DocumentExtractionOutcome.TooLarge(
+                fileName = source.fileName,
+                sha256Hex = sha256,
+                message = error.message ?: "El documento es demasiado grande para procesar en este dispositivo.",
+            )
+        } catch (error: Exception) {
+            return@withContext DocumentExtractionOutcome.Failed(
+                fileName = source.fileName,
+                sha256Hex = sha256,
+                message = "No se pudo leer '${source.fileName}': " +
+                    (error.message ?: "formato dañado o protegido") + ".",
+            )
+        }
 
         DocumentExtractionOutcome.Success(
             RawAcademicDocument(

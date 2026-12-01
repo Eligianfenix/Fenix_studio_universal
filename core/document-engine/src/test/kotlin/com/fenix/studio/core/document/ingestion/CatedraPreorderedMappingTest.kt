@@ -88,6 +88,19 @@ class CatedraPreorderedMappingTest {
     }
 
     @Test
+    fun `candidate triage reads only the first 3 pages for the offset anchor`() {
+        // El ancla "1" aparece en la página física 5: queda fuera del triaje de 3 páginas.
+        val document = documentOf(
+            fileName = "programa.pdf",
+            pages = listOf("Portada", "Créditos", "Índice", "Contenido", "1"),
+        )
+
+        val candidate = extractor.extract(document)
+
+        assertEquals(0, candidate.calculatedPageOffset)
+    }
+
+    @Test
     fun `matching a real citation gives a strong assignment`() {
         val candidate = extractor.extract(
             documentOf(

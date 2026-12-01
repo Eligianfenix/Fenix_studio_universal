@@ -41,6 +41,136 @@ class DocumentExtractionEngineTest {
     }
 
     @Test
+    fun `a 40 page plain text is extracted whole with no triage cap`() = runBlocking {
+        val source = sourceOf("programa-completo.txt", fortyPagePlainText().toByteArray())
+
+        val document = (engine.extract(source) as DocumentExtractionOutcome.Success).document
+
+        // El motor de extracción no tiene tope de páginas: las 40 páginas deben llegar.
+        assertEquals(40, document.pages.size)
+        assertEquals(40, document.totalPages)
+        assertTrue(document.fullText.contains(LAST_PAGE_MARKER))
+        assertTrue(document.pages.last().text.startsWith(LAST_PAGE_MARKER))
+    }
+
+    @Test
+    fun `a plain text above 2M characters is extracted whole instead of truncated`() = runBlocking {
+        val totalChars = 2_500_000
+        val text = "x".repeat(totalChars - 3) + "FIN"
+        val source = sourceOf("grande.txt", text.toByteArray())
+
+        val document = (engine.extract(source) as DocumentExtractionOutcome.Success).document
+
+        // Ningún carácter se pierde por el tope: 2.5M chars llegan completos (el tope es 64 Mi).
+        assertEquals(totalChars, document.pages.sumOf { it.text.length })
+        assertTrue(document.fullText.endsWith("FIN"))
+        assertTrue(document.warnings.isEmpty())
+    }
+
+    @Test
+    fun `a plain text above the safety cap throws instead of returning partial content`() = runBlocking {
+        val extractor = PlainTextDocumentExtractor(maxCharacters = 64)
+        val source = sourceOf("grande.txt", "x".repeat(65).toByteArray())
+
+        val error = runCatching { extractor.extract(source, Int.MAX_VALUE) }.exceptionOrNull()
+
+        assertTrue(error is DocumentTooLargeException, "se esperaba DocumentTooLargeException, fue $error")
+        assertTrue(error!!.message!!.contains("64"))
+    }
+
+    @Test
+    fun `a zip entry above the per-entry cap throws a typed error naming the entry`() {
+        val zip = zipOf("word/document.xml" to "x".repeat(200))
+        val source = sourceOf("grande.docx", zip)
+
+        val error = runCatching {
+            BoundedZipReader.readSelectedEntries(
+                source = source,
+                shouldRead = { it == "word/document.xml" },
+                maxEntryBytes = 64L,
+                maxTotalBytes = 1_000_000L,
+            )
+        }.exceptionOrNull()
+
+        assertTrue(error is DocumentTooLargeException, "se esperaba DocumentTooLargeException, fue $error")
+        assertTrue(error!!.message!!.contains("word/document.xml"))
+    }
+
+    @Test
+    fun `a zip exceeding the total cap throws a typed error`() {
+        val zip = zipOf("a" to "x".repeat(100), "b" to "x".repeat(100))
+        val source = sourceOf("grande.docx", zip)
+
+        val error = runCatching {
+            BoundedZipReader.readSelectedEntries(
+                source = source,
+                shouldRead = { true },
+                maxEntryBytes = 1_000_000L,
+                maxTotalBytes = 150L,
+            )
+        }.exceptionOrNull()
+
+        assertTrue(error is DocumentTooLargeException, "se esperaba DocumentTooLargeException, fue $error")
+        assertTrue(error!!.message!!.contains("150"))
+    }
+
+    @Test
+    fun `a pdf above the size safety cap throws a typed too-large error`() = runBlocking {
+        val extractor = PdfDocumentExtractor(ocrEngine = null, maxFileBytes = 1L * 1024 * 1024)
+        val source = sourceOf("enorme.pdf", ByteArray(1_048_577))
+
+        val error = runCatching { extractor.extract(source, Int.MAX_VALUE) }.exceptionOrNull()
+
+        assertTrue(error is DocumentTooLargeException, "se esperaba DocumentTooLargeException, fue $error")
+        assertTrue(error!!.message!!.contains("1 MiB"))
+    }
+
+    @Test
+    fun `an image above the size cap throws a typed too-large error`() {
+        val extractor = ImageDocumentExtractor(ocrEngine = null, maxBytes = 1_048_576)
+        val source = sourceOf("enorme.jpg", ByteArray(1_048_577))
+
+        val error = runCatching { extractor.readBoundedImageBytes(source) }.exceptionOrNull()
+
+        assertTrue(error is DocumentTooLargeException, "se esperaba DocumentTooLargeException, fue $error")
+        assertTrue(error!!.message!!.contains("1 MiB"))
+    }
+
+    @Test
+    fun `an oversized image becomes a TooLarge outcome even without ocr`() = runBlocking {
+        val engine = DocumentExtractionEngine(
+            extractors = listOf(ImageDocumentExtractor(ocrEngine = null, maxBytes = 1_048_576)),
+        )
+        val source = sourceOf("grande.jpg", ByteArray(1_048_577))
+
+        val outcome = engine.extract(source)
+
+        assertTrue(outcome is DocumentExtractionOutcome.TooLarge, "outcome=$outcome")
+        assertEquals(64, (outcome as DocumentExtractionOutcome.TooLarge).sha256Hex.length)
+        assertTrue(outcome.message.contains("1 MiB"))
+    }
+
+    @Test
+    fun `a zip with more entries than allowed throws a typed error`() {
+        val entries = (1..5).map { "entry$it" to "contenido" }.toTypedArray()
+        val zip = zipOf(*entries)
+        val source = sourceOf("muchas-entradas.docx", zip)
+
+        val error = runCatching {
+            BoundedZipReader.readSelectedEntries(
+                source = source,
+                shouldRead = { true },
+                maxEntryBytes = 1_000_000L,
+                maxTotalBytes = 10_000_000L,
+                maxEntries = 3,
+            )
+        }.exceptionOrNull()
+
+        assertTrue(error is DocumentTooLargeException, "se esperaba DocumentTooLargeException, fue $error")
+        assertTrue(error!!.message!!.contains("3"))
+    }
+
+    @Test
     fun `html is stripped to reading text`() = runBlocking {
         val html = """
             <html><head><style>p{color:red}</style></head>
@@ -183,6 +313,22 @@ class DocumentExtractionEngineTest {
         DocumentSource(fileName = name, sizeBytes = bytes.size.toLong()) {
             ByteArrayInputStream(bytes)
         }
+
+    /**
+     * TXT sintético de exactamente 40 páginas lógicas. Para texto plano una "página" es
+     * un bloque de [MarkupText.chunkIntoPages] de 3_000 caracteres: se construyen 39
+     * páginas de relleno + una última página marcada, sin saltos de línea intermedios.
+     */
+    private fun fortyPagePlainText(): String {
+        val lastPage = LAST_PAGE_MARKER + "x".repeat(PAGE_CHARACTER_LIMIT - LAST_PAGE_MARKER.length)
+        val firstPages = "a".repeat(PAGE_CHARACTER_LIMIT * 39)
+        return firstPages + lastPage
+    }
+
+    private companion object {
+        const val PAGE_CHARACTER_LIMIT = 3_000
+        const val LAST_PAGE_MARKER = "ULTIMA-PAGINA-40-CONTENIDO-FINAL"
+    }
 
     private fun slideXml(text: String): String = """
         <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"

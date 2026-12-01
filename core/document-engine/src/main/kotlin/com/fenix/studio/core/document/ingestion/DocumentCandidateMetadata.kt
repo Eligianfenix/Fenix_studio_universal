@@ -43,7 +43,7 @@ data class DocumentCandidateMetadata(
  * No necesita un PDF: sirve igual para DOCX, EPUB o una foto de portada con OCR.
  */
 class DocumentCandidateExtractor(
-    private val headerPageLimit: Int = 3,
+    private val headerPageLimit: Int = CANDIDATE_TRIAGE_PAGES,
 ) {
 
     fun extract(document: RawAcademicDocument): DocumentCandidateMetadata {
@@ -96,7 +96,7 @@ class DocumentCandidateExtractor(
      */
     private fun detectRomanPreliminaryEnd(document: RawAcademicDocument): Int {
         var lastRomanPage = 0
-        for (page in document.pages.take(ROMAN_SCAN_PAGES)) {
+        for (page in document.pages.take(CANDIDATE_TRIAGE_PAGES)) {
             val hasRomanFooter = page.text.lines()
                 .map { it.trim() }
                 .any { line -> ROMAN_FOOTER_LINE.matches(line) }
@@ -112,7 +112,7 @@ class DocumentCandidateExtractor(
      * eso indica que el cuerpo del documento arranca ahí. Si no hay ancla, el offset es 0.
      */
     private fun detectPrintedPageOffset(document: RawAcademicDocument): Int {
-        for (page in document.pages.take(OFFSET_SCAN_PAGES)) {
+        for (page in document.pages.take(CANDIDATE_TRIAGE_PAGES)) {
             if (page.pageNumber == 1) continue
             val anchored = page.text.lines()
                 .map { it.trim() }
@@ -126,8 +126,9 @@ class DocumentCandidateExtractor(
         const val MAX_AUTHORS = 6
         const val MIN_TITLE_LENGTH = 6
         const val MAX_TITLE_LENGTH = 140
-        const val ROMAN_SCAN_PAGES = 8
-        const val OFFSET_SCAN_PAGES = 15
+
+        /** El informe fija 3 páginas de triaje (portada/créditos/TOC) para metadatos y offset. */
+        const val CANDIDATE_TRIAGE_PAGES = 3
 
         /** "Aquín, Nora" o "De la Vega, María" en una portada. */
         val COVER_AUTHOR_REGEX = Regex(

@@ -43,7 +43,8 @@ data class PreIngestionOutcome(
         get() = document != null &&
             verdict != DocumentIngestionVerdict.DUPLICATE_SHA256 &&
             verdict != DocumentIngestionVerdict.CORRUPT_OR_EMPTY &&
-            verdict != DocumentIngestionVerdict.UNSUPPORTED_FORMAT
+            verdict != DocumentIngestionVerdict.UNSUPPORTED_FORMAT &&
+            verdict != DocumentIngestionVerdict.TOO_LARGE
 
     val isSuspicious: Boolean
         get() = sanitizationFindings.any { it.kind == SanitizationFindingKind.PROMPT_INJECTION }
@@ -55,7 +56,7 @@ data class PreIngestionOutcome(
  * Orden del pipeline:
  * 1. Detecta el formato (extensión + cabecera).
  * 2. Calcula el SHA-256 en streaming y detecta duplicados contra lo ya guardado.
- * 3. Extrae hasta 15 páginas con el extractor del formato (OCR local si hace falta).
+ * 3. Extrae el documento completo con el extractor del formato (OCR local si hace falta).
  * 4. Sanitiza el texto con la capa forense pasiva.
  * 5. Aplica el guardián pre-ingesta: densidad, TOC y veredicto.
  *
@@ -123,6 +124,14 @@ class PreIngestionEngine(
                 sha256 = sha256,
                 message = extraction.message,
                 verdict = DocumentIngestionVerdict.UNSUPPORTED_FORMAT,
+            )
+
+            is DocumentExtractionOutcome.TooLarge -> failed(
+                fileName = source.fileName,
+                format = format,
+                sha256 = sha256,
+                message = extraction.message,
+                verdict = DocumentIngestionVerdict.TOO_LARGE,
             )
 
             is DocumentExtractionOutcome.Success -> inspect(extraction.document)

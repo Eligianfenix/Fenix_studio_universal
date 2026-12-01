@@ -328,6 +328,7 @@ private fun verdictColor(item: PreIngestionFileUi): Color {
         DocumentIngestionVerdict.DUPLICATE_SHA256 -> colors.onSurfaceVariant
         DocumentIngestionVerdict.CORRUPT_OR_EMPTY,
         DocumentIngestionVerdict.UNSUPPORTED_FORMAT,
+        DocumentIngestionVerdict.TOO_LARGE,
         -> colors.error
     }
 }
