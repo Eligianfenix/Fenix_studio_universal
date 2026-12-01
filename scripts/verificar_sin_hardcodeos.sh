@@ -88,7 +88,7 @@ fi
 
 # Los perfiles de ingesta son datos declarativos: pueden describir disciplinas,
 # pero deben declarar de dónde salen y estar versionados.
-PROFILE_DIR="core/document-engine/src/main/assets/ingestion_profiles"
+PROFILE_DIR="domain/src/main/assets/academic_profiles"
 if [ -d "$PROFILE_DIR" ]; then
   shopt -s nullglob
   PROFILES=("$PROFILE_DIR"/*.json)

@@ -102,7 +102,8 @@ Aplicación concreta:
 - **Prompts**: genéricos; el nombre de la cátedra se inyecta como dato.
 - **Parser**: las palabras clave del núcleo deben ser estructurales (`programa`,
   `unidad`, `bolilla`, `bibliografía`, `objetivos`, `contenidos`). El conocimiento
-  disciplinar vive en perfiles de ingesta (ver 2.5.1), no en el parser.
+  disciplinar de **síntesis** vive en los perfiles P1–P6 (ver 2.5.1); el parser no lo
+  usa.
 - **Catálogo comunitario**: puede listar disciplinas como metadatos de recursos
   externos; no es configuración académica del producto y queda excluido del guardián.
 
@@ -110,50 +111,45 @@ Se corrigió el único hardcodeo encontrado en producción: la lista de palabras
 institucionales del detector de portadas incluía `"trabajo social"` y
 `"ciencias sociales"`.
 
-#### 2.5.1 Excepción controlada: perfiles de ingesta
+#### 2.5.1 Excepción controlada: perfiles académicos de síntesis (P1–P6)
 
-No todas las carreras se leen igual. Un programa de Derecho usa “bolillas”; Medicina
-trabaja con módulos, tablas y figuras; Ingeniería trae fórmulas y unidades; una
-facultad puede numerar distinto. Ignorar eso empobrece el motor.
+Los informes de deep research **no proponen un parser por carrera**. El parser es
+estructural y genérico: reconoce unidades, bolillas, módulos, ejes, bloques, guías,
+partes y capítulos sin importar la disciplina.
 
-La excepción se implementa **como datos, no como código**:
+Lo que sí especifican son **seis perfiles de síntesis** derivados de Biglan/Becher:
 
-```
-core/document-engine/src/main/assets/ingestion_profiles/<id>.json
-```
+| Perfil | Ámbito | Criterio de verdad |
+|---|---|---|
+| P1-HERM | Ciencias Sociales y Humanidades | Interpretación, contexto, fuentes |
+| P2-EMP | Ciencias Naturales experimentales | Evidencia, método, medición |
+| P3-FORM | Matemática, Lógica, Computación | Demostración, formalización |
+| P4-CLIN | Medicina, Enfermería, Farmacología | Protocolo clínico, riesgo |
+| P5-NORM | Derecho, Políticas Públicas | Norma, jerarquía, jurisprudencia |
+| P6-PROY | Ingenierías, Arquitectura | Diseño, cálculo, restricciones |
 
-Campos mínimos:
+Fuente: `Evolucion_del_Sistema_Fenix.docx` §3.3 y
+`Implementacion_del_Protocolo_Fenix_v3.md` (Fase 2, micro-prompts P1–P6). Reglas de
+composición: dominancia `w_p ≥ 0.65`; secundaria `w_s ≥ 0.25`; incertidumbre si
+`max(w_i) < 0.45` o `|w_1 − w_2| < 0.15`, con override manual.
 
-```json
-{
-  "id": "perfil-estructural-generico",
-  "version": 1,
-  "source": "deep_research|experto|corpus",
-  "evidence": "enlace o nota que justifica el perfil",
-  "detection": { "keywords": ["..."], "mimeHints": ["..."] },
-  "structureHints": { "unitSynonyms": ["..."], "pointSynonyms": ["..."] },
-  "citationStyle": "apa7|otro",
-  "ocrHints": { "preferOcr": false, "languages": ["es"] }
-}
-```
+Se implementan como **datos versionados** en
+`domain/src/main/assets/academic_profiles/<id>.json`, con `id`, `version`, `source`,
+`evidence`, `scope`, `promptRef` y `weights`.
 
 Reglas:
 
-- **El motor funciona sin ningún perfil.** Si no hay coincidencia, se usa el
-  comportamiento genérico. Un perfil no puede ser requisito para procesar.
-- **Selección por evidencia**, no por nombre: el perfil se elige por señales del
-  documento (palabras estructurales, formato, idioma), nunca por un `if` sobre la
-  carrera.
-- **Todo perfil declara `source`, `version` y `evidence`.** El deep research del motor
-  puede proponerlos; sin justificación, no se acepta.
-- **Los perfiles son aditivos y auditables.** Se pueden versionar, comparar y actualizar
-  sin recompilar el motor.
-- **El guardián no los escanea como código**, pero valida que cada JSON tenga `source`,
-  `version` y `evidence`.
+- **El motor de ingesta no los usa.** Son directivas para el LLM que redacta, no para
+  el parser.
+- **La app funciona sin ellos**: si no hay perfil, se usa el prompt genérico.
+- **Se eligen por disciplina declarada o detectada**, nunca por el nombre de una
+  universidad o cátedra.
+- **Cada perfil cita el informe que lo justifica.** Sin `evidence`, no se acepta.
 
-Lo que sigue prohibido, incluso en perfiles: condicionar el procesamiento a una cátedra
-o universidad concreta, o excluir documentos por disciplina. Un perfil mejora la
-detección; no decide qué carreras existen.
+Aparte existen heurísticas **estructurales** (sinónimos de unidad/bolilla, cascada Q24
+de huérfanos, offset romano/árabe, ruido OCR `@→a`, `0→o`, `1→l`), documentadas en
+`Arquitectura e Ingesta Fénix v3.0` §2 y `Dossier 3` Q3/Q10/Q24. Se aplican de forma
+genérica y tampoco nombran carreras.
 
 ### 2.6 Guardián ejecutable
 
@@ -183,7 +179,7 @@ commit de features y, cuando exista CI, en el pipeline.
 | Orden | Reordenar la carga de documentos no cambia `contentFingerprint` |
 | Reutilización | Un segundo cliente de la misma cátedra recibe el paquete ya procesado, sin reprocesar |
 | Motor genérico | Con cero perfiles de ingesta, el motor procesa el corpus de prueba sin fallar |
-| Perfiles | Todo perfil declara `source`, `version` y `evidence`; el motor lo elige por señales, no por nombre |
+| Perfiles P1–P6 | Los seis perfiles declaran `source`, `version` y `evidence`; no alteran el parsing ni eligen por nombre de carrera |
 | Hardcodeo | El guardián pasa en verde sobre el código de producción |
 
 ## 5. Riesgos
