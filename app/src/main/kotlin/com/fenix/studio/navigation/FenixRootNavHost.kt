@@ -55,7 +55,6 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import com.fenix.studio.core.accessibility.tts.HybridTtsEngine
 import com.fenix.studio.core.designsystem.components.FenixSelectableModel
 import com.fenix.studio.core.designsystem.modifiers.fenixMinTouchTarget
 import com.fenix.studio.core.designsystem.theme.FenixTheme
@@ -63,6 +62,7 @@ import com.fenix.studio.crash.SanitizedCrashDialog
 import com.fenix.studio.crash.SanitizedCrashReporter
 import com.fenix.studio.edition.EditionConfig
 import com.fenix.studio.edition.rememberCreatorSessionHandle
+import com.fenix.studio.edition.rememberTtsEngine
 import com.fenix.studio.feature.auth.OnboardingAuthScreen
 import com.fenix.studio.feature.auth.OnboardingAuthViewModel
 import com.fenix.studio.feature.classrooms.ClassroomDetailScreen
@@ -152,8 +152,8 @@ fun FenixRootNavHost(
         }
     }
 
-    // Motor TTS Híbrido (Edge-TTS / Android Nativo MF-D.6)
-    val ttsEngine = remember { HybridTtsEngine(context) }
+    // Motor TTS: neuronal en la edición creadora, del sistema en la del cliente.
+    val ttsEngine = rememberTtsEngine(context)
 
     // Motor de Dictado por Voz a Texto (STT a Costo 0, MF-8.2)
     val voiceToTextEngine = remember { VoiceToTextEngine(context) }

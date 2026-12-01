@@ -36,7 +36,7 @@ import kotlin.math.abs
  * Ejecuta el modelo Piper VITS en el chip del dispositivo vía sherpa-onnx con
  * streaming por cláusulas en tiempo real y pausas gramaticales calibradas.
  */
-class NativePiperTtsEngine(private val context: Context) {
+class NativePiperTtsEngine(private val context: Context) : NeuralTtsEngine {
 
     private data class SpeechSegment(
         val text: String,
@@ -201,11 +201,11 @@ class NativePiperTtsEngine(private val context: Context) {
         return out
     }
 
-    suspend fun speak(
+    override suspend fun speak(
         text: String,
-        speed: Float = 1.0f,
-        onPlaybackStart: () -> Unit = {},
-        onComplete: (Boolean) -> Unit = {},
+        speed: Float,
+        onPlaybackStart: () -> Unit,
+        onComplete: (Boolean) -> Unit,
     ) = withContext(Dispatchers.Default) {
         stop()
         if (!isInitialized && !initialize()) {
@@ -313,7 +313,7 @@ class NativePiperTtsEngine(private val context: Context) {
         }
     }
 
-    fun stop() {
+    override fun stop() {
         stopRequested.set(true)
         try {
             currentAudioTrack?.pause()
@@ -324,7 +324,7 @@ class NativePiperTtsEngine(private val context: Context) {
         } catch (_: Exception) {}
     }
 
-    fun release() {
+    override fun release() {
         stop()
         tts?.release()
         tts = null

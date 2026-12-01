@@ -25,6 +25,11 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = project.findProperty("VERSION_NAME") as String? ?: "3.0.0"
+
+        ndk {
+            // Los teléfonos objetivo son arm64 (Redmi 14C y Moto G77).
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     // Dos ediciones del mismo código:
@@ -51,7 +56,8 @@ android {
         }
         release {
             isDebuggable = false
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -127,6 +133,7 @@ dependencies {
     // La edición student no los ve ni los empaqueta: la ausencia es la protección.
     "creatorImplementation"(project(":core:document-engine"))
     "creatorImplementation"(project(":feature:processor"))
+    "creatorImplementation"(project(":core:voice-neural"))
 
     implementation(libs.hilt.android)
     implementation(libs.hilt.navigation.compose)

@@ -12,6 +12,8 @@ package com.fenix.studio.edition
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import com.fenix.studio.core.accessibility.tts.HybridTtsEngine
 
 /**
  * Edición del cliente (`student`).
@@ -34,3 +36,11 @@ object EditionBootstrap {
  */
 @Composable
 fun rememberCreatorSessionHandle(): CreatorSessionHandle? = null
+
+/**
+ * Edición de estudiante: solo TTS del sistema. No hay motor neuronal ni modelos
+ * de voz en el APK.
+ */
+@Composable
+fun rememberTtsEngine(context: Context): HybridTtsEngine =
+    remember { HybridTtsEngine(context) }

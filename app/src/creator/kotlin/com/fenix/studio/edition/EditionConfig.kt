@@ -14,6 +14,8 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.fenix.studio.core.accessibility.tts.HybridTtsEngine
+import com.fenix.studio.core.accessibility.tts.NativePiperTtsEngine
 import com.fenix.studio.core.document.ingestion.PdfBoxRuntime
 import com.fenix.studio.feature.processor.PreIngestionViewModel
 import com.fenix.studio.feature.processor.ProcessorViewModel
@@ -55,4 +57,13 @@ fun rememberCreatorSessionHandle(): CreatorSessionHandle? {
     return remember(processor, preIngestion) {
         CreatorSessionImpl(processor, preIngestion)
     }
+}
+
+/**
+ * Edición creadora: TTS neuronal local (Piper VITS/sherpa-onnx), con el modelo
+ * empaquetado en el APK del taller.
+ */
+@Composable
+fun rememberTtsEngine(context: Context): HybridTtsEngine = remember {
+    HybridTtsEngine(context, neuralTts = NativePiperTtsEngine(context))
 }

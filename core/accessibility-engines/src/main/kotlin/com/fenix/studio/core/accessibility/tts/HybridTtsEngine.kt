@@ -68,10 +68,11 @@ data class TtsPlaybackState(
 class HybridTtsEngine(
     private val context: Context? = null,
     private val customTtsProvider: (() -> TextToSpeech?)? = null,
+    neuralTts: NeuralTtsEngine? = null,
 ) : TextToSpeech.OnInitListener {
 
     val preferences: TtsPreferences? = context?.let { TtsPreferences(it) }
-    private val piperEngine: NativePiperTtsEngine? = context?.let { NativePiperTtsEngine(it) }
+    private val piperEngine: NeuralTtsEngine? = neuralTts
     private val engineScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     private var tts: TextToSpeech? = null
@@ -86,8 +87,16 @@ class HybridTtsEngine(
             pitch = initialPitch,
             speechRate = initialRate,
             selectedNarratorVoice = initialVoice,
-            activeVoiceProfile = TtsVoiceProfile.EDGE_NATURAL_NEURAL,
-            activeVoiceName = "Piper VITS (Neuronal Nativo)",
+            activeVoiceProfile = if (piperEngine != null) {
+                TtsVoiceProfile.EDGE_NATURAL_NEURAL
+            } else {
+                TtsVoiceProfile.LOCAL_DEVICE_STANDARD
+            },
+            activeVoiceName = if (piperEngine != null) {
+                "Piper VITS (Neuronal Nativo)"
+            } else {
+                "Android Nativo"
+            },
         )
     )
     val playbackState: StateFlow<TtsPlaybackState> = _playbackState.asStateFlow()
@@ -131,7 +140,9 @@ class HybridTtsEngine(
         _playbackState.update {
             it.copy(
                 selectedNarratorVoice = narratorVoice,
-                activeVoiceName = "Piper VITS (${narratorVoice.displayName})",
+                activeVoiceName = piperEngine?.let { _ ->
+                    "Piper VITS (${narratorVoice.displayName})"
+                } ?: "Android Nativo",
             )
         }
     }

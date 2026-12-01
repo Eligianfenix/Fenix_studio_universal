@@ -42,3 +42,9 @@
 
 # --- Crash reporter propio ---
 -keep class com.fenix.studio.crash.** { *; }
+
+# --- Ktor: clases de servidor/JVM que no existen en Android ---
+# Referenciadas transitivamente por io.ktor.server.*; no se usan en la app.
+-dontwarn com.sun.nio.file.SensitivityWatchEventModifier
+-dontwarn java.lang.management.ManagementFactory
+-dontwarn java.lang.management.RuntimeMXBean
