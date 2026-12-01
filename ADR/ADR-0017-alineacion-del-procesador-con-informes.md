@@ -34,21 +34,23 @@ La jerarquía de fuentes queda fija:
 | 5 | **Cola en memoria, no persistente** | `FenixProcessingQueueManager` usa `Mutex`; no hay `WorkManager` ni checkpoints por etapa | Al cerrar la app o matar el proceso se pierde el trabajo (v3 §0.8; DR-09) |
 | 6 | **Etiquetado epistémico forzado** | La cola crea `ProtocolBlockEntity` con `FUENTE` y `EMPIRICAL_FACT` por defecto | Todo lo generado se declara fuente, contra la separación hecho/interpretación del `OntologicalLinter` y Dossier 3 Q18/Q30 |
 
-#### 2.1.1 Regla de completitud (corrección 2026-12-01)
+#### 2.1.1 Regla de completitud (corrección 2026-12-01, conforme al informe)
 
-**Ningún documento se trunca.** El triaje puede mirar una muestra; la ingesta no.
+**Ningún documento se trunca.** El informe es explícito (`Arquitectura e Ingesta Fénix v3.0.docx`, §2):
 
-- **Triaje / pre-ingesta:** muestra acotada (3–15 páginas) solo para formato, hash,
-  densidad, OCR y TOC. **No alimenta al parser ni al paquete.**
-- **Ingesta completa:** 100% de las páginas o bloques del documento, sin importar el
-  formato ni la cantidad. Se escribe en disco/Room por bloques de ≤12 KB.
-- **Rangos:** se usan para memoria y checkpoints (por ejemplo, 20–50 páginas por
-  pasada), **nunca para omitir contenido**. Al terminar, el documento está completo.
-- **OCR:** todas las páginas sin capa de texto, página por página, con reanudación.
-- **Programa:** el parser recibe el programa completo, no una muestra.
-- **Documentos de un punto/unidad:** se procesan completos y se anclan por página o
-  rango al punto correspondiente.
-- **Progreso:** la UI muestra páginas/bloques procesados y permite reanudar tras cierre.
+- **Programa analítico:** `CurricularSyllabusParser` lo parsea **completo** con un FSM
+  de 5 estados. Sin tope de páginas.
+- **Lote de PDFs candidatos:** `PdfCandidateExtractor` inspecciona **solo las primeras
+  3 páginas** (portada, créditos, TOC) **para triaje** — metadatos, autores, `pageOffset`
+  romano/arábigo —, no como límite del contenido.
+- **Material de cada punto:** se procesa **completo** en las Fases 1–5 del worker
+  (`FenixProcessingQueueManager` / `PointProcessingWorker`), generando las Partes A–F
+  con cobertura del 100% de los conceptos, mapeo 1:1 y anclaje a `[FUENTE]`.
+- **Rangos:** se usan para memoria y checkpoints, **nunca para omitir contenido**.
+
+El bug del código actual (`MAX_TOC_SCAN_PAGES = 15` reutilizado como tope de
+extracción) contradice el informe y debe eliminarse: el triaje muestrea 3 páginas de
+cada candidato; el programa y el material se procesan completos.
 
 
 
