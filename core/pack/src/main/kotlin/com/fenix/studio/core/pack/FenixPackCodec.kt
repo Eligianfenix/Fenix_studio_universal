@@ -188,10 +188,21 @@ object FenixPackValidator {
 
     fun validate(content: FenixPackContent) {
         val manifest = content.manifest
-        if (manifest.packId.isBlank()) invalid("El paquete no tiene identificador.")
-        if (manifest.catedraId.isBlank()) invalid("El paquete no tiene cátedra.")
+        if (manifest.catedraKey.isBlank()) invalid("El paquete no tiene clave de cátedra.")
+        if (manifest.contentFingerprint.isBlank()) invalid("El paquete no tiene huella de contenido.")
         if (manifest.catedraName.isBlank()) invalid("El paquete no tiene nombre de cátedra.")
         if (content.structure.units.isEmpty()) invalid("El paquete no tiene unidades.")
+
+        if (manifest.kind != PackKind.BASE) {
+            val baseKey = manifest.baseCatedraKey
+                ?: invalid("El add-on no declara la cátedra base.")
+            if (baseKey != manifest.catedraKey) {
+                invalid("El add-on pertenece a otra cátedra.")
+            }
+            if (manifest.baseContentFingerprint.isNullOrBlank()) {
+                invalid("El add-on no declara la huella del contenido base.")
+            }
+        }
 
         val unitIds = HashSet<String>()
         content.structure.units.forEach { unit ->

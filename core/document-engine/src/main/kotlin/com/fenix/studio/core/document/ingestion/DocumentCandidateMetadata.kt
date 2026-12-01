@@ -148,7 +148,7 @@ class DocumentCandidateExtractor(
         val INSTITUTIONAL_WORDS = setOf(
             "universidad", "facultad", "carrera", "licenciatura", "profesorado", "instituto",
             "cátedra", "catedra", "departamento", "seminario", "materia", "asignatura",
-            "programa", "plan de estudios", "trabajo social", "ciencias sociales",
+            "programa", "plan de estudios",
         )
 
         val ROMAN_FOOTER_LINE = Regex("""^(?:[-–—]\s*)?[ivxlcdm]{1,7}(?:\s*[-–—])?$""")

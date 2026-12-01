@@ -56,9 +56,9 @@ Razones:
 ```
 manifest.json
   kind = AUDIO_ADDON
-  basePackId            id del paquete BASE al que pertenece
-  baseContentVersion    versión del contenido base usada
-  catedraId, catedraName
+  baseCatedraKey        hash de identidad de la cátedra base
+  baseContentFingerprint huella del material base usado
+  catedraKey, catedraName
   unitIds               unidades incluidas
   voiceId, bitrateKbps, totalDurationSec
   createdAtEpochMs, engineVersion, contentSha256
@@ -89,7 +89,7 @@ Al importar un `AUDIO_ADDON`, App 2:
 4. Copia los audios a almacenamiento privado y crea las filas de audio vinculadas.
 5. Si el `BASE` no existe todavía, guarda el audio como **pendiente** y muestra:
    “Este audio se vinculará cuando importes el aula”.
-6. Si el `BASE` llega después, vincula automáticamente los pendientes por `packId` y
+6. Si el `BASE` llega después, vincula automáticamente los pendientes por `catedraKey` y
    por IDs de unidad/bolilla.
 
 Si la versión del `BASE` difiere, se vincula por IDs y se advierte: “Audio de una
@@ -129,16 +129,30 @@ existe, el ítem queda pendiente y se informa.
 | `:core:database` | entidad de audio vinculada a unidad/bolilla + ruta + hash + duración + transcripción |
 | `:core:audio-player` | Media3/ExoPlayer: reproducción en segundo plano, velocidad, capítulos |
 | `:feature:processor` (App 1) | botón “Generar audio”: guion por LLM (API) → TTS local → ensamblado → exportar `.fenixpack` |
-| `:feature:processor` (App 1) | biblioteca de paquetes: `packId` estable, versión de contenido y qué add-ons se generaron |
+| `:feature:processor` (App 1) | biblioteca de cátedras: `catedraKey` (hash), huella de contenido y qué add-ons se generaron |
 | `:app` | filtro de intent para `.fenixpack`; pantalla de importación con progreso |
 | Web | `catalog.json` estático con `hasAudio`, unidades, precio y hash |
 
-### 3.1 Identidad del paquete
+### 3.1 Identidad por hash
 
-`packId` debe ser **estable por cátedra** para que un add-on comprado meses después
-encuentre su base. La versión del contenido va aparte (`contentVersion`). App 1 lleva
-un registro de qué `packId` generó para cada cátedra; sin eso, el add-on no se puede
-vincular.
+`catedraKey` es el hash de identidad: universidad + facultad + carrera + cátedra + año,
+normalizados (minúsculas, sin acentos, sin espacios repetidos).
+
+**El texto del programa no forma parte de la identidad.** Un cambio de parser o de
+extracción no debe generar una cátedra nueva. El programa entra en `contentFingerprint`,
+junto con los textos de los documentos procesados.
+
+`contentFingerprint` es el hash del material procesado: programa + textos de los
+documentos, ordenados. Cambia si se agrega o reemplaza material; el orden de carga no
+lo altera.
+
+Ambos son determinísticos y estables entre dispositivos: la misma cátedra del mismo
+programa produce la misma clave. Un add-on referencia `baseCatedraKey` +
+`baseContentFingerprint`. Si la huella cambió, se vincula por IDs de unidad/bolilla y
+se advierte. No se usan UUID ni IDs al azar.
+
+Ningún nombre de cátedra, carrera, facultad o universidad se escribe en el código: todo
+entra por el archivo del usuario o por configuración (ver ADR-0016).
 
 ## 4. Criterios de aceptación
 
@@ -154,8 +168,8 @@ vincular.
 
 ## 5. Riesgos
 
-- **Desincronización de versiones**: se mitiga con `packId` estable + `contentVersion`
-  + vinculación por IDs y advertencia visible.
+- **Desincronización de versiones**: se mitiga con `catedraKey` +
+  `contentFingerprint` + vinculación por IDs y advertencia visible.
 - **Peso del paquete**: una cátedra completa en audio puede rondar 60–120 MB. WhatsApp
   lo soporta como documento, pero conviene ofrecer “por unidad” cuando el volumen
   crezca.

@@ -36,7 +36,7 @@ class FenixPackCodecTest {
         assertEquals(64, read.manifest.contentSha256.length)
         assertEquals(original.structure, read.structure)
         assertEquals(original.material, read.material)
-        assertEquals(original.manifest.packId, read.manifest.packId)
+        assertEquals(original.manifest.catedraKey, read.manifest.catedraKey)
         assertEquals(original.manifest.catedraName, read.manifest.catedraName)
     }
 
@@ -143,13 +143,24 @@ class FenixPackCodecTest {
     }
 
     private fun sampleManifest() = FenixPackManifest(
-        packId = "pack-antropologia-1",
-        catedraId = "antropologia",
-        catedraName = "Antropología Social y Cultural",
+        catedraKey = CatedraKey.compute(sampleDescriptor()),
+        contentFingerprint = CatedraKey.contentFingerprint(
+            programaTexto = "Programa analítico de prueba. Unidad 1. Bolilla 1.",
+            documentos = listOf("Texto del documento uno.", "Texto del documento dos."),
+        ),
+        catedraName = "Cátedra de prueba",
         createdAtEpochMs = 1_764_000_000_000,
         engineVersion = "3.0.0",
         pricingVersion = "2026-12-launch",
         buyerRef = "cliente-001",
+    )
+
+    private fun sampleDescriptor() = CatedraDescriptor(
+        universidad = "Universidad de prueba",
+        facultad = "Facultad de prueba",
+        carrera = "Carrera de prueba",
+        catedra = "Cátedra de prueba",
+        programaYear = "2026",
     )
 
     private fun sampleContent() = FenixPackContent(

@@ -19,6 +19,14 @@ const val PACK_ENTRY_MANIFEST: String = "manifest.json"
 const val PACK_ENTRY_STRUCTURE: String = "estructura.json"
 const val PACK_ENTRY_MATERIAL: String = "material.json"
 
+/** Clase de paquete. Un add-on referencia siempre a un `BASE`. */
+@Serializable
+enum class PackKind {
+    BASE,
+    AUDIO_ADDON,
+    UPDATE,
+}
+
 /** Alcance del paquete: cátedra completa o unidades elegidas. */
 @Serializable
 enum class PackScope {
@@ -29,14 +37,22 @@ enum class PackScope {
 /**
  * Cabecera del paquete.
  *
- * [contentSha256] se calcula sobre el contenido de `estructura.json` + `material.json`
- * y se verifica al importar. No incluye el manifiesto para evitar circularidad.
+ * Identidad por hash, no por UUID:
+ * - [catedraKey] identifica la cátedra de un programa (carrera, facultad, año y texto
+ *   del programa normalizados). Es estable entre dispositivos y entre exportaciones.
+ * - [contentFingerprint] identifica el material concreto que se procesó. Cambia si se
+ *   agrega o reemplaza un documento.
+ * - [contentSha256] es la integridad del ZIP y la calcula el codec al escribir.
+ *
+ * Un `AUDIO_ADDON` o `UPDATE` declara [baseCatedraKey] y [baseContentFingerprint] para
+ * vincularse al aula correcta, aunque se importe antes o después del `BASE`.
  */
 @Serializable
 data class FenixPackManifest(
     val schemaVersion: Int = FENIX_PACK_SCHEMA_VERSION,
-    val packId: String,
-    val catedraId: String,
+    val kind: PackKind = PackKind.BASE,
+    val catedraKey: String,
+    val contentFingerprint: String,
     val catedraName: String,
     val scope: PackScope = PackScope.FULL_CATEDRA,
     val unitIds: List<String> = emptyList(),
@@ -44,6 +60,8 @@ data class FenixPackManifest(
     val engineVersion: String,
     val pricingVersion: String? = null,
     val buyerRef: String? = null,
+    val baseCatedraKey: String? = null,
+    val baseContentFingerprint: String? = null,
     val contentSha256: String = "",
 )
 
