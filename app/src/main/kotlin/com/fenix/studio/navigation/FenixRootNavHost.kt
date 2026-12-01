@@ -61,6 +61,8 @@ import com.fenix.studio.core.designsystem.modifiers.fenixMinTouchTarget
 import com.fenix.studio.core.designsystem.theme.FenixTheme
 import com.fenix.studio.crash.SanitizedCrashDialog
 import com.fenix.studio.crash.SanitizedCrashReporter
+import com.fenix.studio.edition.EditionConfig
+import com.fenix.studio.edition.rememberCreatorSessionHandle
 import com.fenix.studio.feature.auth.OnboardingAuthScreen
 import com.fenix.studio.feature.auth.OnboardingAuthViewModel
 import com.fenix.studio.feature.classrooms.ClassroomDetailScreen
@@ -74,12 +76,6 @@ import com.fenix.studio.feature.homechat.FenixHubDestination
 import com.fenix.studio.feature.homechat.HomeChatMessageItem
 import com.fenix.studio.feature.homechat.HomeChatScreen
 import com.fenix.studio.feature.homechat.HomeChatViewModel
-import com.fenix.studio.feature.processor.CurricularMatrixScreen
-import com.fenix.studio.feature.processor.PreIngestionScreen
-import com.fenix.studio.feature.processor.PreIngestionViewModel
-import com.fenix.studio.feature.processor.ProcessingMonitorScreen
-import com.fenix.studio.feature.processor.ProcessorConfigScreen
-import com.fenix.studio.feature.processor.ProcessorViewModel
 import com.fenix.studio.feature.settings.ByokVaultScreen
 import com.fenix.studio.feature.settings.GetCreditsScreen
 import com.fenix.studio.feature.settings.SettingsAndByokVaultViewModel
@@ -124,10 +120,7 @@ fun FenixRootNavHost(
     val settingsViewModel: SettingsAndByokVaultViewModel = viewModel {
         SettingsAndByokVaultViewModel.persistent(context)
     }
-    val processorViewModel: ProcessorViewModel = viewModel()
-    val preIngestionViewModel: PreIngestionViewModel = viewModel {
-        PreIngestionViewModel.persistent(context)
-    }
+    val creatorSession = rememberCreatorSessionHandle()
     val classroomsViewModel: ClassroomsViewModel = viewModel()
     val docsViewModel: FenixDocsViewModel = viewModel()
     val communityViewModel: CommunityViewModel = viewModel()
@@ -274,7 +267,15 @@ fun FenixRootNavHost(
                             homeChatViewModel.onSubmitPrompt(useLiveNetwork = true)
                         }
                     },
-                    onAttachMaterialClick = { navController.navigate(FenixDestinations.P05_PROCESSOR_CONFIG) },
+                    onAttachMaterialClick = {
+                        navController.navigate(
+                            if (EditionConfig.IS_CREATOR) {
+                                FenixDestinations.P05_PROCESSOR_CONFIG
+                            } else {
+                                FenixDestinations.P07_CLASSROOMS
+                            },
+                        )
+                    },
                     onAutoRetryTriggered = { homeChatViewModel.onSubmitPrompt(useLiveNetwork = true) },
                     onSwitchProviderClick = { navController.navigate(FenixDestinations.P04_BYOK_VAULT) },
                     onNavigateToDestination = { destination: FenixHubDestination ->
@@ -283,7 +284,13 @@ fun FenixRootNavHost(
                             FenixHubDestination.P03_SETTINGS -> navController.navigate(FenixDestinations.P03_SETTINGS)
                             FenixHubDestination.P04_BYOK_VAULT -> navController.navigate(FenixDestinations.P04_BYOK_VAULT)
                             FenixHubDestination.GET_CREDITS -> navController.navigate(FenixDestinations.P04B_GET_CREDITS)
-                            FenixHubDestination.P05_PROCESSOR -> navController.navigate(FenixDestinations.P05_PROCESSOR_CONFIG)
+                            FenixHubDestination.P05_PROCESSOR -> navController.navigate(
+                                if (EditionConfig.IS_CREATOR) {
+                                    FenixDestinations.P05_PROCESSOR_CONFIG
+                                } else {
+                                    FenixDestinations.P07_CLASSROOMS
+                                },
+                            )
                             FenixHubDestination.P07_CLASSROOMS -> navController.navigate(FenixDestinations.P07_CLASSROOMS)
                             FenixHubDestination.P09_FENIX_DOCS -> navController.navigate(FenixDestinations.P09_FENIX_DOCS)
                             FenixHubDestination.P10_COMMUNITY -> navController.navigate(FenixDestinations.P10_COMMUNITY)
@@ -440,76 +447,9 @@ fun FenixRootNavHost(
                 )
             }
 
-            // P-05 Processor Wizard
-            composable(FenixDestinations.P05_PROCESSOR_CONFIG) {
-                val state by processorViewModel.uiState.collectAsState()
-                ProcessorConfigScreen(
-                    state = state,
-                    onSelectModality = processorViewModel::onSelectModality,
-                    onTitleChanged = processorViewModel::onSubjectOrProjectTitleChanged,
-                    onProgramaYearChanged = processorViewModel::onProgramaYearChanged,
-                    onConfirmConfiguration = {
-                        if (processorViewModel.onConfirmConfiguration()) {
-                            navController.navigate(FenixDestinations.P05A_PRE_INGESTION)
-                        }
-                    },
-                )
-            }
-
-            // P-05a Pre-ingesta multiformato
-            composable(FenixDestinations.P05A_PRE_INGESTION) {
-                val state by preIngestionViewModel.uiState.collectAsState()
-                PreIngestionScreen(
-                    state = state,
-                    onDocumentsPicked = { uris -> preIngestionViewModel.onDocumentsPicked(uris) },
-                    onRemove = preIngestionViewModel::onRemove,
-                    onClearAll = preIngestionViewModel::onClearAll,
-                    onContinue = {
-                        navController.navigate(FenixDestinations.P05B_CURRICULAR_MATRIX)
-                    },
-                )
-            }
-
-            // P-05b Curricular Matrix
-            composable(FenixDestinations.P05B_CURRICULAR_MATRIX) {
-                val state by processorViewModel.uiState.collectAsState()
-                CurricularMatrixScreen(
-                    state = state,
-                    onIncrementPageOffset = { unitId ->
-                        val currentOffset = processorViewModel.uiState.value.matrixItems.find { it.unitId == unitId }?.printedPageOffset ?: 0
-                        processorViewModel.onUpdatePageOffset(unitId, currentOffset + 1)
-                    },
-                    onDecrementPageOffset = { unitId ->
-                        val currentOffset = processorViewModel.uiState.value.matrixItems.find { it.unitId == unitId }?.printedPageOffset ?: 0
-                        processorViewModel.onUpdatePageOffset(unitId, currentOffset - 1)
-                    },
-                    onConvertOrphanDirectClick = { item ->
-                        processorViewModel.onConvertOrphanToDirectStudyUnit(
-                            unitId = item.unitId,
-                            orphanFileId = item.matchedFileId ?: "orphan_file",
-                            orphanFileName = item.matchedFileName ?: "documento_huerfano.pdf",
-                        )
-                    },
-                    onStartQueueProcessing = {
-                        processorViewModel.onEnqueueAllUnitsForProcessing("default_classroom")
-                        navController.navigate(FenixDestinations.P06_PROCESSING_MONITOR)
-                    },
-                )
-            }
-
-            // P-06 Processing Monitor
-            composable(FenixDestinations.P06_PROCESSING_MONITOR) {
-                val state by processorViewModel.uiState.collectAsState()
-                ProcessingMonitorScreen(
-                    state = state,
-                    onOpenEarlyReading = { pointCode ->
-                        navController.navigate(FenixDestinations.P07_CLASSROOMS)
-                    },
-                    onExportFormatClick = { format ->
-                        // Exportación soberana
-                    },
-                )
-            }
+            // Rutas exclusivas de la edición creadora (P-05 … P-06).
+            // En la edición estudiante esta función no registra nada.
+            creatorRoutes(navController, creatorSession)
 
             // P-07 Mis Aulas
             composable(FenixDestinations.P07_CLASSROOMS) {
@@ -520,8 +460,19 @@ fun FenixRootNavHost(
                         classroomsViewModel.onSelectClassroomForDetail(catedraId)
                         navController.navigate(FenixDestinations.P08_CLASSROOM_DETAIL)
                     },
+                    newClassroomLabel = if (EditionConfig.IS_CREATOR) {
+                        "[ + Nueva Cátedra / Documento ]"
+                    } else {
+                        "[ + Importar paquete Fénix ]"
+                    },
                     onCreateNewClassroomClick = {
-                        navController.navigate(FenixDestinations.P05_PROCESSOR_CONFIG)
+                        navController.navigate(
+                            if (EditionConfig.IS_CREATOR) {
+                                FenixDestinations.P05_PROCESSOR_CONFIG
+                            } else {
+                                FenixDestinations.P10_COMMUNITY
+                            },
+                        )
                     },
                 )
             }

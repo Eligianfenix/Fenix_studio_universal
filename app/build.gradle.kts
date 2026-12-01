@@ -27,6 +27,23 @@ android {
         versionName = project.findProperty("VERSION_NAME") as String? ?: "3.0.0"
     }
 
+    // Dos ediciones del mismo código:
+    // - student: app pública del cliente. NO incluye el motor de procesamiento.
+    // - creator: app privada de la creadora. Incluye motor, procesador y precios.
+    flavorDimensions += "edition"
+    productFlavors {
+        create("student") {
+            dimension = "edition"
+            applicationId = "com.fenix.studio"
+            resValue("string", "app_name", "Fénix Studio")
+        }
+        create("creator") {
+            dimension = "edition"
+            applicationId = "com.fenix.studio.creator"
+            resValue("string", "app_name", "Fénix Studio Taller")
+        }
+    }
+
     buildTypes {
         debug {
             isDebuggable = true
@@ -50,6 +67,7 @@ android {
     buildFeatures {
         buildConfig = true
         compose = true
+        resValues = true
     }
 
     testOptions {
@@ -81,14 +99,12 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":core:security-vault"))
     implementation(project(":core:network-ai"))
-    implementation(project(":core:document-engine"))
     implementation(project(":core:accessibility-engines"))
     implementation(project(":core:mcp-sandbox"))
     implementation(project(":domain"))
     implementation(project(":feature:auth"))
     implementation(project(":feature:home-chat"))
     implementation(project(":feature:settings"))
-    implementation(project(":feature:processor"))
     implementation(project(":feature:classrooms"))
     implementation(project(":feature:fenix-docs"))
     implementation(project(":feature:community"))
@@ -106,6 +122,11 @@ dependencies {
     implementation(libs.lifecycle.runtime.ktx)
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
+
+    // El motor y el procesador existen SOLO en la edición de la creadora.
+    // La edición student no los ve ni los empaqueta: la ausencia es la protección.
+    "creatorImplementation"(project(":core:document-engine"))
+    "creatorImplementation"(project(":feature:processor"))
 
     implementation(libs.hilt.android)
     implementation(libs.hilt.navigation.compose)

@@ -52,7 +52,6 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":core:security-vault"))
     implementation(project(":core:network-ai"))
-    implementation(project(":core:document-engine"))
     implementation(project(":domain"))
 
     implementation(libs.androidx.core.ktx)

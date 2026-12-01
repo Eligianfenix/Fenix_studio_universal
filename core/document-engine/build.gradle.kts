@@ -59,6 +59,7 @@ dependencies {
     ksp(libs.hilt.compiler)
 
     testImplementation(platform(libs.junit.bom))
+    testImplementation(project(":core:export"))
     testImplementation(libs.junit.jupiter.api)
     testImplementation(libs.junit.jupiter.params)
     testRuntimeOnly(libs.junit.jupiter.engine)

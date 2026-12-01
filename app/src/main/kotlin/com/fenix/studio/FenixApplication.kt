@@ -11,8 +11,8 @@
 package com.fenix.studio
 
 import android.app.Application
-import com.fenix.studio.core.document.ingestion.PdfBoxRuntime
 import com.fenix.studio.crash.SanitizedCrashReporter
+import com.fenix.studio.edition.EditionBootstrap
 import dagger.hilt.android.HiltAndroidApp
 
 /**
@@ -23,7 +23,7 @@ class FenixApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        PdfBoxRuntime.initialize(this)
+        EditionBootstrap.initialize(this)
         SanitizedCrashReporter.install(appVersion = BuildConfig.VERSION_NAME)
     }
 }

@@ -47,6 +47,7 @@ fun ClassroomListScreen(
     onSelectClassroom: (String) -> Unit,
     onCreateNewClassroomClick: () -> Unit,
     modifier: Modifier = Modifier,
+    newClassroomLabel: String = "[ + Nueva Cátedra / Documento ]",
 ) {
     val colors = FenixTheme.colors
     val typography = MaterialTheme.typography
@@ -147,7 +148,7 @@ fun ClassroomListScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "[ + Nueva Cátedra / Documento ]",
+                text = newClassroomLabel,
                 style = typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
                 color = colors.onPrimary,
             )
