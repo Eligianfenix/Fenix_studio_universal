@@ -27,12 +27,30 @@ La jerarquía de fuentes queda fija:
 
 | # | Brecha | Evidencia | Por qué bloquea |
 |---|---|---|---|
-| 1 | **El tope de 15 páginas se usa como tope de extracción**, no solo de escaneo de TOC | `PreIngestionGuardian.MAX_TOC_SCAN_PAGES` reutilizado en `DocumentExtractionEngine.maxSamplePages` y `PreIngestionEngine.prepare` | Programas de 15–30 páginas y PDFs de 600 páginas nunca llegan completos al parser. Se pierden unidades y bibliografía |
+| 1 | **Confusión entre triaje y extracción: el tope de 15 páginas trunca el contenido** | `PreIngestionGuardian.MAX_TOC_SCAN_PAGES` reutilizado en `DocumentExtractionEngine.maxSamplePages` y `PreIngestionEngine.prepare` | Programas de 15–30 páginas y PDFs de 600 páginas nunca llegan completos al parser. Se pierden unidades y bibliografía |
 | 2 | **Extracción sin orden de lectura** | `PdfDocumentExtractor` usa `PDFTextStripper` sin `setSortByPosition` ni coordenadas; sin detección de columnas/gutters | Un programa a dos columnas se fusiona línea a línea y el parser recibe texto ininteligible (DR-08 Fase 0) |
 | 3 | **Parser sin esqueleto ni catálogo bibliográfico** | `CurricularSyllabusParser` devuelve `citedBibliographyLines` crudas; no hay catálogo `bib_*` ni `linked_bib_ids` | El mapeo archivo↔cita no tiene IDs estables; se duplica bibliografía y se pierden vínculos (DR-08 Fases 1–2) |
 | 4 | **Umbral de asignación y fallback incompletos** | `CatedraPreorderedMapper` usa 0.60; el informe fija 0.72 para asignación fuerte y Q24 para huérfanos; falta `GLOBAL_REFERENCE_MATERIAL` | Asignaciones débiles pasan como fuertes y los huérfanos no siguen la cascada |
 | 5 | **Cola en memoria, no persistente** | `FenixProcessingQueueManager` usa `Mutex`; no hay `WorkManager` ni checkpoints por etapa | Al cerrar la app o matar el proceso se pierde el trabajo (v3 §0.8; DR-09) |
 | 6 | **Etiquetado epistémico forzado** | La cola crea `ProtocolBlockEntity` con `FUENTE` y `EMPIRICAL_FACT` por defecto | Todo lo generado se declara fuente, contra la separación hecho/interpretación del `OntologicalLinter` y Dossier 3 Q18/Q30 |
+
+#### 2.1.1 Regla de completitud (corrección 2026-12-01)
+
+**Ningún documento se trunca.** El triaje puede mirar una muestra; la ingesta no.
+
+- **Triaje / pre-ingesta:** muestra acotada (3–15 páginas) solo para formato, hash,
+  densidad, OCR y TOC. **No alimenta al parser ni al paquete.**
+- **Ingesta completa:** 100% de las páginas o bloques del documento, sin importar el
+  formato ni la cantidad. Se escribe en disco/Room por bloques de ≤12 KB.
+- **Rangos:** se usan para memoria y checkpoints (por ejemplo, 20–50 páginas por
+  pasada), **nunca para omitir contenido**. Al terminar, el documento está completo.
+- **OCR:** todas las páginas sin capa de texto, página por página, con reanudación.
+- **Programa:** el parser recibe el programa completo, no una muestra.
+- **Documentos de un punto/unidad:** se procesan completos y se anclan por página o
+  rango al punto correspondiente.
+- **Progreso:** la UI muestra páginas/bloques procesados y permite reanudar tras cierre.
+
+
 
 ### 2.2 Brechas P1 (necesarias para que sea usable)
 
@@ -46,6 +64,7 @@ La jerarquía de fuentes queda fija:
 ### 2.3 Brechas P2 (cobertura)
 
 - DOCX con jerarquía de encabezados (no borrar `w:pStyle` con regex).
+- `.doc` binario (OLE): requiere `Apache POI HWPF` o conversión explícita; hoy no hay extractor y no se promete hasta implementarlo.
 - XLSX/XLSM (`sharedStrings.xml` + `sheetN.xml`).
 - PPTX con `presentation.xml`, notas del orador y diapositivas ocultas.
 - OCR con `boundingBox` de ML Kit y corrección de skew.
@@ -61,7 +80,7 @@ La jerarquía de fuentes queda fija:
 ## 3. Orden de ejecución
 
 ```
-P0-1  Extracción por rangos + separar TOC de extracción
+P0-1  Triaje muestreado + ingesta completa (100% de páginas/bloques, streaming, checkpoints)
 P0-2  Orden de lectura: coordenadas, columnas, tablas
 P0-3  Parser Fase 1/2: esqueleto, catálogo bib, linked_bib_ids
 P0-4  Mapeo: 0.72, Q24, rol global, citas ancladas
@@ -77,7 +96,7 @@ Ninguna pantalla nueva de P-05b/P-06 se construye hasta cerrar P0-1 a P0-6.
 
 ## 4. Consecuencias
 
-- El motor se vuelve más lento en documentos largos, pero correcto: se procesa por rangos y se conserva el texto.
+- El motor se vuelve más lento en documentos largos, pero correcto: se procesa completo, por páginas o bloques, con checkpoints. Los rangos son de memoria, no de contenido.
 - El parser cambia de contrato: de `List<ParsedSyllabusUnit>` con líneas crudas a grafo + catálogo + citas con IDs.
 - La cola deja de ser un objeto en memoria y pasa a `WorkManager` + Room; P-06 observa la base, no una lista simulada.
 - El mapeo se vuelve más conservador: menos asignaciones automáticas, más revisión humana, citas verificables.
@@ -87,7 +106,7 @@ Ninguna pantalla nueva de P-05b/P-06 se construye hasta cerrar P0-1 a P0-6.
 
 | Ítem | Criterio |
 |---|---|
-| Extracción | Un programa de 30 páginas y un PDF de 200 se procesan completos o por rangos; ninguna unidad se pierde por el tope de 15 |
+| Extracción | Un programa de 30 páginas y un PDF de 600 se procesan **completos**; ninguna página se omite por un tope. Los rangos solo limitan memoria y permiten reanudar |
 | Layout | Un programa a dos columnas produce texto en orden de lectura correcto |
 | Parser | Cada cita tiene `bib_id` y cada punto declara `linked_bib_ids` |
 | Mapeo | Asignación fuerte ≥0.72; huérfanos siguen Q24; citas con página/rango |
