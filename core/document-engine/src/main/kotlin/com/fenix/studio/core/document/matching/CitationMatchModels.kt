@@ -10,7 +10,35 @@
 
 package com.fenix.studio.core.document.matching
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+
+/**
+ * Clasificación canónica de los materiales documentales según la Auditoría Forense
+ * (Pregunta 22) y `Arquitectura e Ingesta Fénix v3.0` §2.
+ *
+ * Es el vocabulario del **informe**; el rol persistido en Room es
+ * `MaterialRoleType`. El mapeo explícito `MaterialType → MaterialRoleType` vive en
+ * `CatedraPreorderedMapper.toMaterialRoleType()` y se documenta en su KDoc
+ * (ADR-0017, P0-4). No se alteran los valores de `MaterialRoleType`.
+ */
+@Serializable
+enum class MaterialType {
+    @SerialName("CANONICAL_PROGRAM")
+    CANONICAL_PROGRAM,
+
+    @SerialName("CORE_THEORY")
+    CORE_THEORY,
+
+    @SerialName("COMPLEMENTARY_CASE")
+    COMPLEMENTARY_CASE,
+
+    @SerialName("CLASS_NOTES")
+    CLASS_NOTES,
+
+    @SerialName("GLOBAL_REFERENCE_MATERIAL")
+    GLOBAL_REFERENCE_MATERIAL,
+}
 
 /**
  * Ubicación estructural donde el parser curricular detectó la referencia bibliográfica

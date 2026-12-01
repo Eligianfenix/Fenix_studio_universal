@@ -14,9 +14,15 @@ import com.fenix.studio.core.database.model.MaterialRoleType
 import com.fenix.studio.core.document.matching.AcademicTextNormalizer
 import com.fenix.studio.core.document.matching.BibliographicFuzzyMatcher
 import com.fenix.studio.core.document.matching.MatchConfidence
+import com.fenix.studio.core.document.matching.MaterialType
 import com.fenix.studio.core.document.matching.SyllabusCitationEntry
+import com.fenix.studio.domain.protocolv3.curriculum.ConceptDescriptor
+import com.fenix.studio.domain.protocolv3.curriculum.SyllabusGraph
+import com.fenix.studio.domain.protocolv3.curriculum.SyllabusPoint
+import com.fenix.studio.domain.protocolv3.curriculum.SyllabusUnit
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -153,6 +159,109 @@ class CatedraPreorderedMappingTest {
     }
 
     @Test
+    fun `assignment disposition splits orphan suggestion and strong at 0_60 and 0_72`() {
+        assertEquals(AssignmentDisposition.ORPHAN, assignmentDisposition(0.59))
+        assertEquals(AssignmentDisposition.SUGGESTION, assignmentDisposition(0.60))
+        assertEquals(AssignmentDisposition.SUGGESTION, assignmentDisposition(0.71))
+        assertEquals(AssignmentDisposition.STRONG, assignmentDisposition(0.72))
+        assertEquals(AssignmentDisposition.STRONG, assignmentDisposition(0.99))
+    }
+
+    @Test
+    fun `material type maps explicitly to material role type`() {
+        assertEquals(MaterialRoleType.PRIMARY_DOCTRINE, MaterialType.CORE_THEORY.toMaterialRoleType())
+        assertEquals(MaterialRoleType.PRACTICAL_CASUISTRY, MaterialType.COMPLEMENTARY_CASE.toMaterialRoleType())
+        assertEquals(MaterialRoleType.COMPLEMENTARY_SUPPORT, MaterialType.CLASS_NOTES.toMaterialRoleType())
+        assertEquals(MaterialRoleType.SYLLABUS_RECTOR, MaterialType.CANONICAL_PROGRAM.toMaterialRoleType())
+        assertEquals(MaterialRoleType.COMPLEMENTARY_SUPPORT, MaterialType.GLOBAL_REFERENCE_MATERIAL.toMaterialRoleType())
+    }
+
+    @Test
+    fun `q24 classifies presentations as complementary support`() {
+        val candidate = extractor.extract(documentOf("clase 4.pptx", listOf("Clase 4: políticas sociales")))
+        assertEquals(MaterialType.CLASS_NOTES, mapper.classifyUnassigned(candidate))
+        assertEquals(MaterialRoleType.COMPLEMENTARY_SUPPORT, mapper.classifyUnassigned(candidate).toMaterialRoleType())
+    }
+
+    @Test
+    fun `q24 classifies short fallo and noticia headers as practical casuistry`() {
+        val fallo = extractor.extract(documentOf("fallo.pdf", listOf("Fallo de la Corte Suprema de Justicia")))
+        val noticia = extractor.extract(documentOf("noticia.pdf", listOf("Noticia periodística sobre el caso")))
+
+        assertEquals(MaterialType.COMPLEMENTARY_CASE, mapper.classifyUnassigned(fallo))
+        assertEquals(MaterialType.COMPLEMENTARY_CASE, mapper.classifyUnassigned(noticia))
+        assertEquals(MaterialRoleType.PRACTICAL_CASUISTRY, mapper.classifyUnassigned(fallo).toMaterialRoleType())
+    }
+
+    @Test
+    fun `q24 classifies long program documents as canonical program`() {
+        val pages = listOf("PROGRAMA ANALÍTICO\nTrabajo Social I") + (2..26).map { "Contenido $it" }
+        val candidate = extractor.extract(documentOf("manual.pdf", pages))
+
+        assertEquals(MaterialType.CANONICAL_PROGRAM, mapper.classifyUnassigned(candidate))
+        assertEquals(MaterialRoleType.SYLLABUS_RECTOR, mapper.classifyUnassigned(candidate).toMaterialRoleType())
+    }
+
+    @Test
+    fun `q24 classifies short ordinary documents as complementary case`() {
+        // ≤8 páginas sin encabezado especial → COMPLEMENTARY_CASE (fallback final Q24).
+        val candidate = extractor.extract(documentOf("apunte.pdf", (1..6).map { "Contenido $it" }))
+        assertEquals(MaterialType.COMPLEMENTARY_CASE, mapper.classifyUnassigned(candidate))
+        assertEquals(MaterialRoleType.PRACTICAL_CASUISTRY, mapper.classifyUnassigned(candidate).toMaterialRoleType())
+    }
+
+    @Test
+    fun `q24 classifies a complementary filename as complementary case`() {
+        // 10 páginas (fuera del fallback ≤8) con nombre "Fallo" → COMPLEMENTARY_CASE.
+        val candidate = extractor.extract(documentOf("fallo corte suprema.pdf", (1..10).map { "Contenido $it" }))
+        assertEquals(MaterialType.COMPLEMENTARY_CASE, mapper.classifyUnassigned(candidate))
+        assertEquals(MaterialRoleType.PRACTICAL_CASUISTRY, mapper.classifyUnassigned(candidate).toMaterialRoleType())
+    }
+
+    @Test
+    fun `q24 falls back to core theory for long ordinary documents`() {
+        // >8 páginas sin encabezado ni "Programa" → CORE_THEORY.
+        val candidate = extractor.extract(documentOf("apunte.pdf", (1..10).map { "Contenido $it" }))
+        assertEquals(MaterialType.CORE_THEORY, mapper.classifyUnassigned(candidate))
+        assertEquals(MaterialRoleType.PRIMARY_DOCTRINE, mapper.classifyUnassigned(candidate).toMaterialRoleType())
+    }
+
+    @Test
+    fun `a short document named Programa Analitico is not a syllabus rector`() {
+        // 6 páginas con "Programa Analítico" en el nombre: el bypass ya no marca rector.
+        val document = documentOf(
+            fileName = "Programa Analítico 2026.pdf",
+            pages = (1..6).map { "Contenido $it" },
+        )
+        val proposal = mapper.propose(
+            catedraId = "catedra-1",
+            subjectTitle = "Materia",
+            documents = listOf(document),
+            citations = emptyList(),
+        )
+
+        val unassigned = proposal.globalOrUnassignedDocuments.single()
+        assertNotEquals(MaterialRoleType.SYLLABUS_RECTOR, unassigned.assignedMaterialType)
+        assertEquals(MaterialRoleType.PRACTICAL_CASUISTRY, unassigned.assignedMaterialType)
+    }
+
+    @Test
+    fun `a long program document is a syllabus rector`() {
+        // >25 páginas con "Programa" → SYLLABUS_RECTOR (sin saltarse Q24).
+        val pages = listOf("PROGRAMA ANALÍTICO\nTrabajo Social I") + (2..26).map { "Contenido $it" }
+        val document = documentOf(fileName = "manual.pdf", pages = pages)
+        val proposal = mapper.propose(
+            catedraId = "catedra-1",
+            subjectTitle = "Materia",
+            documents = listOf(document),
+            citations = emptyList(),
+        )
+
+        val unassigned = proposal.globalOrUnassignedDocuments.single()
+        assertEquals(MaterialRoleType.SYLLABUS_RECTOR, unassigned.assignedMaterialType)
+    }
+
+    @Test
     fun `the proposal groups matched files by point and leaves the rest for manual review`() {
         val matched = documentOf(
             fileName = "AQUIN NORA - La intervencion en lo social.pdf",
@@ -181,11 +290,12 @@ class CatedraPreorderedMappingTest {
         val assignment = proposal.assignmentsByPointCode.getValue("2.1").single()
         assertEquals(2, assignment.assignedUnitNumber)
         assertEquals(MaterialRoleType.PRIMARY_DOCTRINE, assignment.assignedMaterialType)
-        assertTrue(assignment.combinedConfidenceScore >= 0.60)
+        assertTrue(assignment.combinedConfidenceScore >= BibliographicFuzzyMatcher.STRONG_CITATION_MATCH_THRESHOLD)
+        assertFalse(assignment.isSuggestion)
 
         assertEquals(2, proposal.globalOrUnassignedDocuments.size)
         assertTrue(
-            proposal.globalOrUnassignedDocuments.any { it.assignedMaterialType == MaterialRoleType.SYLLABUS_RECTOR },
+            proposal.globalOrUnassignedDocuments.any { it.assignedMaterialType == MaterialRoleType.PRACTICAL_CASUISTRY },
         )
         assertTrue(
             proposal.globalOrUnassignedDocuments.any { it.assignedMaterialType == MaterialRoleType.COMPLEMENTARY_SUPPORT },
@@ -237,14 +347,211 @@ class CatedraPreorderedMappingTest {
         }
     }
 
+    @Test
+    fun `conceptual affinity assigns an uncited document as a suggestion`() {
+        val graph = SyllabusGraph(
+            classroomId = "aula",
+            units = listOf(
+                SyllabusUnit(
+                    unitNumber = 1,
+                    unitTitle = "Unidad 1",
+                    points = listOf(
+                        SyllabusPoint(
+                            pointCode = "1.1",
+                            officialTitle = "La intervención en lo social",
+                            primaryConcepts = listOf(ConceptDescriptor("c1", "intervención social")),
+                            totalPropositions = 1,
+                            lexicalEntropy = 0.5,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val document = documentOf(
+            fileName = "material intervencion social.pdf",
+            pages = listOf("La intervención en lo social y sus desafíos profesionales"),
+        )
+
+        val proposal = mapper.propose(
+            catedraId = "catedra-1",
+            subjectTitle = "Materia",
+            documents = listOf(document),
+            citations = emptyList(),
+            syllabusGraph = graph,
+        )
+
+        assertEquals(1, proposal.totalAssigned)
+        val assignment = proposal.assignmentsByPointCode.getValue("1.1").single()
+        assertEquals(1, assignment.assignedUnitNumber)
+        assertTrue(assignment.isSuggestion)
+        assertEquals("Afinidad conceptual", assignment.matchJustification)
+        assertEquals(MaterialRoleType.PRIMARY_DOCTRINE, assignment.assignedMaterialType)
+    }
+
+    @Test
+    fun `conceptual affinity does not apply without a graph`() {
+        val document = documentOf(
+            fileName = "material intervencion social.pdf",
+            pages = listOf("La intervención en lo social y sus desafíos profesionales"),
+        )
+
+        val proposal = mapper.propose(
+            catedraId = "catedra-1",
+            subjectTitle = "Materia",
+            documents = listOf(document),
+            citations = emptyList(),
+            syllabusGraph = null,
+        )
+
+        assertEquals(0, proposal.totalAssigned)
+        assertEquals(1, proposal.globalOrUnassignedDocuments.size)
+    }
+
+    @Test
+    fun `conceptual affinity below threshold leaves the document orphaned`() {
+        val graph = SyllabusGraph(
+            classroomId = "aula",
+            units = listOf(
+                SyllabusUnit(
+                    unitNumber = 1,
+                    unitTitle = "Unidad 1",
+                    points = listOf(
+                        SyllabusPoint(
+                            pointCode = "1.1",
+                            officialTitle = "Derecho constitucional comparado",
+                            primaryConcepts = listOf(ConceptDescriptor("c1", "constitución nacional")),
+                            totalPropositions = 1,
+                            lexicalEntropy = 0.5,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val document = documentOf(
+            fileName = "apunte algebra lineal.pdf",
+            pages = listOf("Matrices y determinantes de orden superior"),
+        )
+
+        val proposal = mapper.propose(
+            catedraId = "catedra-1",
+            subjectTitle = "Materia",
+            documents = listOf(document),
+            citations = emptyList(),
+            syllabusGraph = graph,
+        )
+
+        assertEquals(0, proposal.totalAssigned)
+        assertEquals(1, proposal.globalOrUnassignedDocuments.size)
+    }
+
+    @Test
+    fun `a real citation in the suggestion band is not treated as strong`() {
+        val document = documentOf(
+            fileName = "apunte intervencion social.pdf",
+            pages = listOf("Intervención en lo social y políticas públicas"),
+        )
+        val c = citation(
+            id = "CIT-SUG",
+            unit = 2,
+            point = "2.1",
+            author = "Aquín, Nora",
+            title = "La intervención en lo social",
+        )
+
+        val match = matcher.evaluateCandidateAgainstCitation(extractor.extract(document), c)
+        assertTrue(match.combinedScore >= 0.60, "score=${match.combinedScore}")
+        assertTrue(match.combinedScore < 0.72, "score=${match.combinedScore}")
+        assertFalse(match.isStrongMatch)
+
+        val proposal = mapper.propose(
+            catedraId = "catedra-1",
+            subjectTitle = "Materia",
+            documents = listOf(document),
+            citations = listOf(c),
+        )
+
+        val assignment = proposal.assignmentsByPointCode.getValue("2.1").single()
+        assertTrue(assignment.isSuggestion)
+        assertTrue(assignment.matchJustification.startsWith("Sugerencia"))
+        assertTrue(assignment.combinedConfidenceScore >= 0.60)
+        assertTrue(assignment.combinedConfidenceScore < 0.72)
+    }
+
+    @Test
+    fun `a global reference in the suggestion band goes to global not to a point`() {
+        val document = documentOf(
+            fileName = "apunte intervencion social.pdf",
+            pages = listOf("Intervención en lo social y políticas públicas"),
+        )
+        val globalCitation = citation(
+            id = "CIT-G-MED",
+            unit = 0,
+            point = null,
+            author = "Aquín, Nora",
+            title = "La intervención en lo social",
+            isGlobalReference = true,
+        )
+
+        val match = matcher.evaluateCandidateAgainstCitation(extractor.extract(document), globalCitation)
+        assertTrue(match.combinedScore >= 0.60, "score=${match.combinedScore}")
+        assertTrue(match.combinedScore < 0.72, "score=${match.combinedScore}")
+
+        val proposal = mapper.propose(
+            catedraId = "catedra-1",
+            subjectTitle = "Materia",
+            documents = listOf(document),
+            citations = listOf(globalCitation),
+        )
+
+        assertFalse(proposal.assignmentsByPointCode.containsKey("UNIDAD_0"))
+        assertTrue(proposal.assignmentsByPointCode.keys.none { it.startsWith("UNIDAD_") })
+        assertEquals(0, proposal.totalAssigned)
+        val global = proposal.globalOrUnassignedDocuments.single()
+        assertEquals(MaterialRoleType.COMPLEMENTARY_SUPPORT, global.assignedMaterialType)
+        assertTrue(global.matchJustification.contains("global", ignoreCase = true))
+        assertTrue(global.isSuggestion)
+    }
+
+    @Test
+    fun `a global reference citation never creates UNIDAD_0`() {
+        val globalCitation = citation(
+            id = "CIT-G",
+            unit = 0,
+            point = null,
+            author = "Manual de la cátedra",
+            title = "Manual de la cátedra",
+            isGlobalReference = true,
+        )
+        val document = documentOf(
+            fileName = "manual de la catedra.pdf",
+            pages = listOf("Manual de la cátedra", "Contenido general de la asignatura."),
+        )
+
+        val proposal = mapper.propose(
+            catedraId = "catedra-1",
+            subjectTitle = "Materia",
+            documents = listOf(document),
+            citations = listOf(globalCitation),
+        )
+
+        assertFalse(proposal.assignmentsByPointCode.containsKey("UNIDAD_0"))
+        assertTrue(proposal.assignmentsByPointCode.keys.none { it.startsWith("UNIDAD_") })
+        assertEquals(0, proposal.totalAssigned)
+        val global = proposal.globalOrUnassignedDocuments.single()
+        assertEquals(MaterialRoleType.COMPLEMENTARY_SUPPORT, global.assignedMaterialType)
+        assertTrue(global.matchJustification.contains("global", ignoreCase = true))
+        assertFalse(global.isSuggestion)
+    }
+
     private fun citation(
         id: String,
         unit: Int,
-        point: String,
+        point: String?,
         author: String,
         title: String,
         pageStart: Int? = null,
         pageEnd: Int? = null,
+        isGlobalReference: Boolean = false,
     ): SyllabusCitationEntry = SyllabusCitationEntry(
         citationId = id,
         unitNumber = unit,
@@ -254,6 +561,7 @@ class CatedraPreorderedMappingTest {
         title = title,
         pageRangeStart = pageStart,
         pageRangeEnd = pageEnd,
+        isGlobalReference = isGlobalReference,
     )
 
     private fun documentOf(
