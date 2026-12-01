@@ -20,6 +20,22 @@ research `Arquitectura_e_Ingesta_Fenix_v3.md` (Fase 0) y la matriz de
 `MF-1.5/02_MATRIZ_SOPORTE_MULTIFORMATO_ARCHIVOS.md`. También pidió no tocar el parser
 curricular hasta probar con cátedras reales.
 
+### 1.1 Fuente de verdad (actualizado 2026-12-01)
+
+El `.md` citado es una **conversión incompleta**: pierde tablas, fórmulas y umbrales.
+La fuente primaria es el `.docx`:
+
+| Documento | Rol | SHA-256 |
+|---|---|---|
+| `Arquitectura e Ingesta Fénix v3.0.docx` | Pre-ingesta e ingesta, con código completo | `8b8706a1c8b8e9d58f9d65aba8f4f8e68dfd5954788ba7fd3fc2e10bca46a55a` |
+| `Implementacion_del_Protocolo_Fenix_v3.docx` | Protocolo v3, código del motor | `5538739ad81dbc755ef78d2ce892cdb7cf46bb80e0758b3b44c2d962e5e72351` |
+| `Fenix_Studio_v3_Dossier_3_Auditoria_Forense_y_Deudas_Tecnicas.docx` | 105 resoluciones, Q1–Q30 de ingesta | `87d86c8f3ecc3e4ef9746c8df78b1d0d658f73d7c39b8e608aa4a69d4c5c5b5a` |
+
+Ver `fenix_studio_indice.md` §3.6. Los SHA-256 coinciden con las copias de
+`/media/eli/E01F-0519/fenix_studio_vault/`. **Antes de modificar el motor se leen estos
+informes; el código del `.docx` es referencia y se adapta a Android nativo, no se copia
+literal.**
+
 ## 2. Decisión
 
 ### 2.1 Extracción por formato, sin backend y sin costo
