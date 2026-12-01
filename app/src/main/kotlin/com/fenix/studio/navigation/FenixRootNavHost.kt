@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -105,8 +106,7 @@ object FenixDestinations {
 
 /**
  * Orquestador Raíz de Navegación de Fénix Studio (`MF-8.5`).
- * Conecta las 10 pantallas canónicas (`P-01` a `P-10`), el puente LSA 2.5D flotante (`[ 🤟 ]`)
- * y el Guardián de Fallos Sanitizado.
+ * Conecta las 10 pantallas canónicas (`P-01` a `P-10`) y el Guardián de Fallos Sanitizado.
  */
 @Composable
 fun FenixRootNavHost(
@@ -226,7 +226,12 @@ fun FenixRootNavHost(
             )
         }
 
-        Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(FenixTheme.colors.background)
+                .safeDrawingPadding(),
+        ) {
         NavHost(
             navController = navController,
             startDestination = startDestination,
@@ -270,7 +275,6 @@ fun FenixRootNavHost(
                         }
                     },
                     onAttachMaterialClick = { navController.navigate(FenixDestinations.P05_PROCESSOR_CONFIG) },
-                    onToggleLsaClick = { /* Posicionado para fase dedicada post-Versión Estable 1 (Decisión A1) */ },
                     onAutoRetryTriggered = { homeChatViewModel.onSubmitPrompt(useLiveNetwork = true) },
                     onSwitchProviderClick = { navController.navigate(FenixDestinations.P04_BYOK_VAULT) },
                     onNavigateToDestination = { destination: FenixHubDestination ->

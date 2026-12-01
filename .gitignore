@@ -68,3 +68,8 @@ Thumbs.db
 *.log
 =
 .trae/
+
+# Artefactos de build y material sensible del incidente
+*.apk
+*.aab
+incidente_moto_e14/

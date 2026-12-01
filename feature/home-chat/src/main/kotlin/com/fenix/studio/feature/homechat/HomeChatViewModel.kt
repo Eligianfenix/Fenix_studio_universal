@@ -86,7 +86,6 @@ data class HomeChatUiState(
     val chatInputState: UniversalChatInputUiState = UniversalChatInputUiState(),
     val messages: List<HomeChatMessageItem> = emptyList(),
     val historicalSessions: List<HistoricalSessionItem> = emptyList(),
-    val isLsaOverlayVisible: Boolean = false,
     val otaBannerNotice: String? = null,
     val otaDecision: OtaExecutionDecision? = null,
     val isMissingGroqKeyDialogOpen: Boolean = false,
@@ -265,10 +264,6 @@ class HomeChatViewModel(
 
     fun onSelectActiveClassroom(classroomId: String?) {
         _uiState.update { it.copy(selectedClassroomId = classroomId) }
-    }
-
-    fun onToggleLsaQuickAccess() {
-        _uiState.update { it.copy(isLsaOverlayVisible = !it.isLsaOverlayVisible) }
     }
 
     fun onShowMissingGroqKeyDialog(show: Boolean) {

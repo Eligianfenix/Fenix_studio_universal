@@ -39,7 +39,6 @@ sealed interface VoiceUiCommand {
     data object TtsStop : VoiceUiCommand
     data object TtsSpeedUp : VoiceUiCommand
     data object TtsSlowDown : VoiceUiCommand
-    data object ToggleLsaPip : VoiceUiCommand
     data class Unrecognized(val rawSpokenText: String, val normalizedText: String) : VoiceUiCommand
 }
 
@@ -72,11 +71,6 @@ class VoiceUiCommandEngine {
         val norm = normalizeSpokenText(spokenText)
 
         val command = when {
-            // Comandos de Lengua de Señas Argentina (LSA)
-            norm.contains("lengua de senas") || norm.contains("interprete") || norm.contains("senas") -> {
-                VoiceUiCommand.ToggleLsaPip
-            }
-
             // Comandos de Control TTS
             norm.contains("leer") || norm.contains("reproducir") || norm.contains("continuar lectura") -> {
                 VoiceUiCommand.TtsPlay

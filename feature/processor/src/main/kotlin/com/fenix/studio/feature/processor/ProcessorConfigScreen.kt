@@ -74,7 +74,15 @@ fun ProcessorConfigScreen(
             color = colors.onSurfaceVariant,
         )
 
-        ClassroomModality.entries.forEach { modality ->
+        ClassroomModality.entries
+            .sortedBy { modality ->
+                when (modality) {
+                    ClassroomModality.CATEDRA_PROGRAMA -> 1
+                    ClassroomModality.DOCUMENTO_AISLADO -> 2
+                    ClassroomModality.PROYECTO_GUIADO -> 3
+                }
+            }
+            .forEach { modality ->
             val isSelected = state.modality == modality
             val label = when (modality) {
                 ClassroomModality.CATEDRA_PROGRAMA -> "1. Cátedra Oficial (Con Programa Anual · RN-18)"

@@ -81,7 +81,6 @@ data class PassiveLinuxSandboxState(
 data class SettingsAndVaultUiState(
     val accessibilityConfig: FenixAccessibilityConfig = FenixAccessibilityConfig(),
     val ttsSpeechRateMultiplier: Float = 1.0f,
-    val isLsaPipEnabled: Boolean = true,
     val zeroTelemetryVerified: Boolean = true,
     val supabaseUserId: String? = null,
     val activeRoleName: String = RemoteUserPermissionsProfile.ROLE_STUDENT_FREE,
