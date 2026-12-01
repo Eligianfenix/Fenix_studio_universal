@@ -13,6 +13,24 @@ package com.fenix.studio.core.document.matching
 import kotlinx.serialization.Serializable
 
 /**
+ * Ubicación estructural donde el parser curricular detectó la referencia bibliográfica
+ * dentro del programa analítico. Es una señal de procedencia, no un rol persistido:
+ * el conciliador difuso (`CatedraPreorderedMapper`) sigue derivando el rol material a
+ * partir del texto crudo, sin leer este campo.
+ */
+@Serializable
+enum class BibliographyScopeOrigin {
+    /** Cita inline debajo de un punto temático. */
+    INLINE,
+
+    /** Cita dentro del bloque de bibliografía de una unidad. */
+    UNIT,
+
+    /** Cita dentro de la bibliografía general al final del documento. */
+    GENERAL,
+}
+
+/**
  * Cita bibliográfica tal como la entrega cualquier fuente (hoy el parser curricular,
  * mañana un programa importado a mano). Es un contrato neutro: el conciliador no
  * necesita conocer al parser para trabajar.
@@ -27,6 +45,9 @@ data class SyllabusCitationEntry(
     val title: String,
     val pageRangeStart: Int? = null,
     val pageRangeEnd: Int? = null,
+    val publicationYear: Int? = null,
+    val scopeOrigin: BibliographyScopeOrigin = BibliographyScopeOrigin.UNIT,
+    val isGlobalReference: Boolean = false,
 ) {
     /**
      * Apellido raíz normalizado. En los programas hispanos la forma dominante es

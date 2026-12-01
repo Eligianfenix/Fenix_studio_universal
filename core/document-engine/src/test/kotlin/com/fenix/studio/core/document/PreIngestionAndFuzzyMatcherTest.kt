@@ -109,7 +109,7 @@ class PreIngestionAndFuzzyMatcherTest {
     }
 
     @Test
-    fun `CurricularSyllabusParser parses Roman and Arabic units preserving exact official point numbering RN-03`() {
+    fun `CurricularSyllabusParser returns a syllabus graph and citation inventory for Roman and Arabic units`() {
         val rawSyllabus = """
             UNIDAD I: Conceptos Base de Sistemas
             1.1 Definición axiomática y propiedades fundamentales
@@ -125,18 +125,22 @@ class PreIngestionAndFuzzyMatcherTest {
         """.trimIndent()
 
         val parser = CurricularSyllabusParser()
-        val units = parser.parseSyllabusText(rawSyllabus)
+        val result = parser.parseSyllabusText(rawSyllabus, classroomId = "catedra-test")
 
+        val units = result.syllabusGraph.units
+        assertEquals("catedra-test", result.syllabusGraph.classroomId)
         assertEquals(2, units.size)
-        assertEquals(1, units[0].unitSequenceNumber)
-        assertEquals("Conceptos Base de Sistemas", units[0].unitTitle)
-        assertEquals(4, units[0].points.size)
-        assertEquals("1.1", units[0].points[0].officialNumber)
-        assertEquals("a)", units[0].points[2].officialNumber)
-        assertEquals(1, units[0].citedBibliographyLines.size)
 
-        assertEquals(2, units[1].unitSequenceNumber)
-        assertEquals("2.1.1", units[1].points[0].officialNumber)
-        assertEquals("2.1.2", units[1].points[1].officialNumber)
+        assertEquals(1, units[0].unitNumber)
+        assertEquals("Conceptos Base de Sistemas", units[0].unitTitle)
+        assertEquals(2, units[0].points.size)
+        assertEquals("1.1", units[0].points[0].pointCode)
+        assertEquals("1.2", units[0].points[1].pointCode)
+        assertEquals(listOf("1.2.a", "1.2.b"), units[0].points[1].syntheticSubpoints.map { it.subpointCode })
+        assertTrue(result.citationsInventory.any { it.title.contains("Fundamentos de Sistemas") })
+
+        assertEquals(2, units[1].unitNumber)
+        assertEquals("2.1.1", units[1].points[0].pointCode)
+        assertEquals("2.1.2", units[1].points[1].pointCode)
     }
 }
