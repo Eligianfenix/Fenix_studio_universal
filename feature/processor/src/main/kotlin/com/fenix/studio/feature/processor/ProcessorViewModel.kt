@@ -54,9 +54,19 @@ class ProcessorViewModel : ViewModel() {
         }
     }
 
+    fun onInstruccionesPromptChanged(prompt: String) {
+        _uiState.update {
+            it.copy(
+                instruccionesPrompt = prompt,
+                validationErrorMessage = null,
+            )
+        }
+    }
+
     /**
      * Valida y confirma `P-05`. En modo `CATEDRA_PROGRAMA`, exige `programaYear` válido (`RN-18`).
-     * En modos `DOCUMENTO_AISLADO` (`RN-19`) y `PROYECTO_GUIADO` (`RN-20`), no exige programa oficial.
+     * En modo `PROYECTO_GUIADO`, exige `instruccionesPrompt` no vacío (`RN-20`).
+     * En modo `DOCUMENTO_AISLADO` (`RN-19`), no exige programa oficial ni instrucciones.
      */
     fun onConfirmConfiguration(): Boolean {
         val current = _uiState.value
@@ -76,6 +86,14 @@ class ProcessorViewModel : ViewModel() {
                 }
                 return false
             }
+        }
+        if (current.modality == ClassroomModality.PROYECTO_GUIADO && current.instruccionesPrompt.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    validationErrorMessage = "RN-20: En modalidad Proyecto o Investigación Guiada las instrucciones del proyecto son obligatorias.",
+                )
+            }
+            return false
         }
         _uiState.update {
             it.copy(

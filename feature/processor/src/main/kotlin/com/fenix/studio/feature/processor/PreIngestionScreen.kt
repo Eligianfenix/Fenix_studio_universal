@@ -61,6 +61,8 @@ fun PreIngestionScreen(
     onClearAll: () -> Unit,
     onContinue: () -> Unit,
     modifier: Modifier = Modifier,
+    isBuildingProposal: Boolean = false,
+    proposalError: String? = null,
 ) {
     val colors = FenixTheme.colors
     val typography = MaterialTheme.typography
@@ -168,7 +170,7 @@ fun PreIngestionScreen(
             item {
                 FenixActionRow(
                     label = "Vaciar lote",
-                    enabled = !state.isScanning,
+                    enabled = !state.isScanning && !isBuildingProposal,
                     filled = false,
                     onClick = onClearAll,
                 )
@@ -177,9 +179,30 @@ fun PreIngestionScreen(
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isBuildingProposal) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp)),
+                        color = colors.primary,
+                        trackColor = colors.outline.copy(alpha = 0.3f),
+                    )
+                    Text(
+                        text = "Construyendo la propuesta de mapeo…",
+                        style = typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                proposalError?.let { error ->
+                    Text(
+                        text = error,
+                        style = typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.error,
+                    )
+                }
                 FenixActionRow(
-                    label = "Continuar a Matriz Curricular (P-05b)",
-                    enabled = state.hasReadyDocuments && !state.isScanning,
+                    label = if (isBuildingProposal) "Construyendo propuesta…" else "Continuar a Revisión de la Cátedra (P-05b)",
+                    enabled = state.hasReadyDocuments && !state.isScanning && !isBuildingProposal,
                     filled = true,
                     onClick = onContinue,
                 )

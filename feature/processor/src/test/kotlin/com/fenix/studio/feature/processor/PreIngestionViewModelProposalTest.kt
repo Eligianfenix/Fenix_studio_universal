@@ -19,6 +19,7 @@ import com.fenix.studio.core.document.syllabus.ParsedSyllabusResult
 import com.fenix.studio.domain.protocolv3.curriculum.SyllabusGraph
 import com.fenix.studio.domain.protocolv3.curriculum.SyllabusPoint
 import com.fenix.studio.domain.protocolv3.curriculum.SyllabusUnit
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -67,6 +68,7 @@ class PreIngestionViewModelProposalTest {
                         )
                     },
                 ),
+                dispatcher = StandardTestDispatcher(testScheduler),
             )
             vm.scan(listOf(PickedDocument(uri = "file:///programa.txt", fileName = "programa.txt")))
 
@@ -99,6 +101,7 @@ class PreIngestionViewModelProposalTest {
                         )
                     },
                 ),
+                dispatcher = StandardTestDispatcher(testScheduler),
             )
             vm.scan(listOf(PickedDocument(uri = "file:///programa.txt", fileName = "programa.txt")))
 
@@ -118,10 +121,12 @@ class PreIngestionViewModelProposalTest {
     private fun proposalVm(
         files: Map<String, ByteArray?>,
         builder: CatedraProposalBuilder,
+        dispatcher: CoroutineDispatcher,
     ): PreIngestionViewModel = PreIngestionViewModel(
         engine = PreIngestionEngine(extractionEngine = DocumentExtractionEngine()),
         opener = FakeDocumentOpener(files),
         proposalBuilder = builder,
+        buildDispatcher = dispatcher,
     )
 
     private fun programText(): String = buildString {

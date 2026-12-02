@@ -75,6 +75,7 @@ data class ProcessorWizardUiState(
     val modality: ClassroomModality = ClassroomModality.CATEDRA_PROGRAMA,
     val subjectOrProjectTitle: String = "",
     val programaYearInput: String = "",
+    val instruccionesPrompt: String = "",
     val validationErrorMessage: String? = null,
     val isConfigurationConfirmed: Boolean = false,
     val matrixItems: List<CurricularMatrixItemUi> = emptyList(),
@@ -92,6 +93,9 @@ data class ProcessorWizardUiState(
             if (modality == ClassroomModality.CATEDRA_PROGRAMA) {
                 val year = programaYearInput.trim().toIntOrNull() ?: return false
                 if (year !in 1950..2100) return false
+            }
+            if (modality == ClassroomModality.PROYECTO_GUIADO && instruccionesPrompt.isBlank()) {
+                return false
             }
             return true
         }

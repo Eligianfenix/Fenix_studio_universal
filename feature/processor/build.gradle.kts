@@ -65,6 +65,10 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
 
+    // FenixDatabase (Room) se referencia directo en `PreIngestionViewModel.persistent`
+    // para construir el `RoomCatedraPersistenceSink` fuera de Hilt.
+    implementation(libs.room.runtime)
+
     implementation(libs.hilt.android)
     implementation(libs.hilt.navigation.compose)
     ksp(libs.hilt.compiler)

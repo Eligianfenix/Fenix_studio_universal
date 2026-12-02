@@ -48,6 +48,7 @@ fun ProcessorConfigScreen(
     onSelectModality: (ClassroomModality) -> Unit,
     onTitleChanged: (String) -> Unit,
     onProgramaYearChanged: (String) -> Unit,
+    onInstruccionesPromptChanged: (String) -> Unit,
     onConfirmConfiguration: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -144,6 +145,29 @@ fun ProcessorConfigScreen(
                 BasicTextField(
                     value = state.programaYearInput,
                     onValueChange = onProgramaYearChanged,
+                    textStyle = typography.bodyLarge.copy(color = colors.onSurface),
+                    cursorBrush = SolidColor(colors.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surface)
+                        .border(colors.borderStrokeWidth, colors.primary, RoundedCornerShape(10.dp))
+                        .fenixMinTouchTarget()
+                        .padding(14.dp),
+                )
+            }
+        }
+
+        if (state.modality == ClassroomModality.PROYECTO_GUIADO) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Instrucciones del Proyecto o Investigación (Obligatorio RN-20)",
+                    style = typography.labelMedium,
+                    color = colors.primary,
+                )
+                BasicTextField(
+                    value = state.instruccionesPrompt,
+                    onValueChange = onInstruccionesPromptChanged,
                     textStyle = typography.bodyLarge.copy(color = colors.onSurface),
                     cursorBrush = SolidColor(colors.primary),
                     modifier = Modifier

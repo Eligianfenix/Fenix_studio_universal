@@ -10,8 +10,8 @@
 package com.fenix.studio.core.database.di
 
 import android.content.Context
-import androidx.room.Room
 import com.fenix.studio.core.database.FenixDatabase
+import com.fenix.studio.core.database.FenixDatabaseProvider
 import com.fenix.studio.core.database.dao.ClassroomAndSyllabusDao
 import com.fenix.studio.core.database.dao.ProtocolBlockAndCheckpointDao
 import com.fenix.studio.core.database.dao.ProviderModelDao
@@ -26,10 +26,11 @@ import javax.inject.Singleton
 /**
  * Proveedor Hilt de la base relacional de Fenix Studio (P0-7a, ADR-0017).
  *
- * Abre `fenix_studio.db` de verdad con `Room.databaseBuilder` y **sin**
+ * Delega la construcción en [FenixDatabaseProvider]: misma instancia única por proceso que
+ * la que usa `PreIngestionViewModel.persistent` (fuera de Hilt), de modo que **no se duplique
+ * la base**. La apertura sigue siendo `Room.databaseBuilder` **sin**
  * `fallbackToDestructiveMigration`: ante un cambio de esquema la única vía es una migración
- * explícita (`FenixDatabase.MIGRATION_1_2`). La base se crea una única vez por proceso
- * (`@Singleton`) y los DAOs se derivan de la misma instancia.
+ * explícita (`FenixDatabase.MIGRATION_1_2`).
  *
  * Tanto la edición `student` como `creator` reciben este módulo: la primera lo usará para
  * paquetes, la segunda para el motor de procesamiento.
@@ -41,9 +42,7 @@ object FenixDatabaseModule {
     @Provides
     @Singleton
     fun provideFenixDatabase(@ApplicationContext context: Context): FenixDatabase =
-        Room.databaseBuilder(context, FenixDatabase::class.java, "fenix_studio.db")
-            .addMigrations(FenixDatabase.MIGRATION_1_2)
-            .build()
+        FenixDatabaseProvider.get(context)
 
     @Provides
     fun provideClassroomAndSyllabusDao(db: FenixDatabase): ClassroomAndSyllabusDao =
