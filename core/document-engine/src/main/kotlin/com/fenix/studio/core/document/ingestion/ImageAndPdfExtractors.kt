@@ -14,12 +14,17 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import com.fenix.studio.core.document.guardian.LowRamPageBitmapRenderer
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.text.TextPosition
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Imagen suelta (foto de apunte, pizarra): requiere OCR local. */
 class ImageDocumentExtractor(
@@ -55,8 +60,9 @@ class ImageDocumentExtractor(
                 warnings = listOf("No se pudo decodificar la imagen; puede estar dañada."),
             )
 
+        var working = correctSkewIfNeeded(bitmap)
         return try {
-            val text = ocrEngine.recognizeText(bitmap)
+            val text = ocrEngine.recognizeText(working)
             ExtractedContent(
                 pages = if (text.isBlank()) emptyList() else listOf(RawDocumentPage(1, text)),
                 totalPages = 1,
@@ -69,7 +75,7 @@ class ImageDocumentExtractor(
                 },
             )
         } finally {
-            bitmap.recycle()
+            if (!working.isRecycled) working.recycle()
         }
     }
 
@@ -150,12 +156,18 @@ class PdfDocumentExtractor(
 
                 val totalPages = document.numberOfPages.coerceAtLeast(1)
                 val pagesToRead = if (maxPages <= 0) totalPages else minOf(totalPages, maxPages)
-                val stripper = PDFTextStripper()
                 val pages = (1..pagesToRead).mapNotNull { pageNumber ->
                     runCatching {
-                        stripper.startPage = pageNumber
-                        stripper.endPage = pageNumber
-                        RawDocumentPage(pageNumber, normalize(stripper.getText(document)))
+                        // Se recolectan las cajas de texto y se reordena la página: PDFBox
+                        // entrega el texto en orden interno, que en dos columnas o tablas
+                        // queda intercalado (P0-2).
+                        val collector = FragmentCollectingStripper()
+                        collector.startPage = pageNumber
+                        collector.endPage = pageNumber
+                        collector.getText(document)
+                        val pageWidth = document.getPage(pageNumber - 1).cropBox.width
+                        val ordered = PdfReadingOrder.reconstruct(collector.fragments, pageWidth)
+                        RawDocumentPage(pageNumber, normalize(ordered.text))
                     }.getOrNull()
                 }
 
@@ -208,20 +220,31 @@ class PdfDocumentExtractor(
 
                 for (pageIndex in 0 until pagesToRead) {
                     renderer.openPage(pageIndex).use { page ->
-                        val width = (page.width * 1.5f).toInt().coerceIn(600, 1_240)
-                        val height = (page.height * 1.5f).toInt().coerceIn(800, 1_754)
-                        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
+                        // 150 DPI: 72 pt/pulgada × (150/72). El plan de bajo RAM recorta
+                        // el lado mayor a 2048 px para no romper el techo de memoria.
+                        val plan = LowRamPageBitmapRenderer.calculateSafeRgb565Allocation(
+                            sourceWidthPx = (page.width * OCR_DPI / 72f).roundToInt().coerceAtLeast(1),
+                            sourceHeightPx = (page.height * OCR_DPI / 72f).roundToInt().coerceAtLeast(1),
+                        )
+                        val rendered = Bitmap.createBitmap(
+                            plan.targetWidthPx,
+                            plan.targetHeightPx,
+                            Bitmap.Config.RGB_565,
+                        )
+                        var working = rendered
                         try {
-                            Canvas(bitmap).drawColor(Color.WHITE)
-                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            val text = ocrEngine?.recognizeText(bitmap).orEmpty()
+                            Canvas(rendered).drawColor(Color.WHITE)
+                            page.render(rendered, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            working = correctSkewIfNeeded(rendered)
+                            val text = ocrEngine?.recognizeText(working).orEmpty()
                             if (text.isNotBlank()) {
                                 pages += RawDocumentPage(pageIndex + 1, normalize(text))
                             }
                         } catch (error: Exception) {
                             warnings += "La página ${pageIndex + 1} no se pudo reconocer: ${error.message}."
                         } finally {
-                            bitmap.recycle()
+                            if (!working.isRecycled) working.recycle()
+                            if (!rendered.isRecycled) rendered.recycle()
                         }
                     }
                 }
@@ -287,5 +310,79 @@ class PdfDocumentExtractor(
 
     private companion object {
         const val MIN_NATIVE_TEXT_CHARS_PER_PAGE = 45.0
+    }
+}
+
+/**
+ * Rotación de corrección si la página está torcida más de `MIN_CORRECTION_DEGREES`.
+ * Devuelve el mismo bitmap cuando no hace falta rotar; si rota, recicla el original.
+ */
+internal fun correctSkewIfNeeded(bitmap: Bitmap): Bitmap {
+    if (bitmap.width < 40 || bitmap.height < 40) return bitmap
+
+    val sampleWidth = minOf(bitmap.width, 800)
+    val sampleHeight = (bitmap.height.toLong() * sampleWidth / bitmap.width).toInt().coerceAtLeast(1)
+    val sample = Bitmap.createScaledBitmap(bitmap, sampleWidth, sampleHeight, false)
+    val degrees = try {
+        val pixels = IntArray(sampleWidth * sampleHeight)
+        sample.getPixels(pixels, 0, sampleWidth, 0, 0, sampleWidth, sampleHeight)
+        SkewEstimator.estimateDegrees(pixels, sampleWidth, sampleHeight)
+    } finally {
+        if (sample !== bitmap) sample.recycle()
+    }
+    if (abs(degrees) < SkewEstimator.MIN_CORRECTION_DEGREES) return bitmap
+
+    val matrix = Matrix().apply { postRotate(-degrees.toFloat()) }
+    val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    if (rotated !== bitmap) bitmap.recycle()
+    return rotated
+}
+
+/** DPI de rasterizado para OCR: el informe fija 150 DPI. */
+internal const val OCR_DPI = 150f
+
+/**
+ * `PDFTextStripper` que, en vez de devolver texto plano, acumula fragmentos con su caja.
+ * Corta un fragmento cuando el hueco horizontal supera 1,2 alturas de línea, de modo que
+ * las celdas de una tabla lleguen separadas al reconstructor.
+ */
+internal class FragmentCollectingStripper : PDFTextStripper() {
+
+    val fragments = mutableListOf<PdfTextFragment>()
+
+    override fun writeString(text: String, textPositions: List<TextPosition>) {
+        if (textPositions.isEmpty()) return
+        val height = textPositions.maxOf { it.heightDir }.coerceAtLeast(1f)
+        val splitGap = height * 1.2f
+
+        var start = 0
+        for (index in 1..textPositions.size) {
+            val boundary = index == textPositions.size || run {
+                val previous = textPositions[index - 1]
+                val next = textPositions[index]
+                next.xDirAdj - (previous.xDirAdj + previous.widthDirAdj) > splitGap
+            }
+            if (boundary) {
+                emitFragment(textPositions, start, index, height)
+                start = index
+            }
+        }
+    }
+
+    private fun emitFragment(positions: List<TextPosition>, from: Int, to: Int, height: Float) {
+        if (to <= from) return
+        val slice = positions.subList(from, to)
+        val content = slice.joinToString("") { it.unicode ?: "" }
+        if (content.isBlank()) return
+        val left = slice.minOf { it.xDirAdj }
+        val right = slice.maxOf { it.xDirAdj + it.widthDirAdj }
+        val top = slice.minOf { it.yDirAdj - it.heightDir }
+        fragments += PdfTextFragment(
+            text = content,
+            x = left,
+            y = top,
+            width = (right - left).coerceAtLeast(0.1f),
+            height = height,
+        )
     }
 }
