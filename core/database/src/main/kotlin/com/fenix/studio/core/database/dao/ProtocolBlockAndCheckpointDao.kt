@@ -92,6 +92,48 @@ interface ProtocolBlockAndCheckpointDao {
         upsertCheckpoint(checkpoint)
     }
 
+    /**
+     * Transacción atómica por bloque (`<= 12_288` chars) y su checkpoint asociado (DT-ALTA-02).
+     * Respalda la granularidad de reanudación etapa-por-etapa del `FenixProcessingQueueManager`.
+     */
+    @Transaction
+    suspend fun commitBlockAndCheckpoint(
+        block: ProtocolBlockEntity,
+        checkpoint: ProcessingCheckpointEntity,
+    ) {
+        upsertProtocolBlocks(listOf(block))
+        upsertCheckpoint(checkpoint)
+    }
+
+    /**
+     * Nombres de etapas (`PointExecutionStage.name`) ya completadas para un punto curricular.
+     */
+    @Query(
+        """
+        SELECT stage FROM processing_checkpoints
+        WHERE unit_id = :unitId AND point_code = :pointCode AND status = 'COMPLETED'
+        """,
+    )
+    suspend fun getCompletedStagesForPoint(
+        unitId: String,
+        pointCode: String,
+    ): List<String>
+
+    /**
+     * Bloques atómicos persistidos para un punto curricular, en orden de lectura.
+     */
+    @Query(
+        """
+        SELECT * FROM protocol_blocks
+        WHERE unit_id = :unitId AND point_code = :pointCode
+        ORDER BY block_order ASC
+        """,
+    )
+    suspend fun getBlocksForCompletedPoint(
+        unitId: String,
+        pointCode: String,
+    ): List<ProtocolBlockEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertFsrsCards(cards: List<FsrsCardStateEntity>)
 

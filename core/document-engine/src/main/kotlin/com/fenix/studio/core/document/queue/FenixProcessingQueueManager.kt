@@ -10,6 +10,10 @@
 
 package com.fenix.studio.core.document.queue
 
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequest
+import androidx.work.OneTimeWorkRequestBuilder
 import com.fenix.studio.core.database.entity.ProcessingCheckpointEntity
 import com.fenix.studio.core.database.entity.ProtocolBlockEntity
 import com.fenix.studio.core.database.model.EpistemicStateDb
@@ -79,6 +83,18 @@ interface AtomicCheckpointSink {
 }
 
 /**
+ * Excepción tipada lanzada cuando la síntesis de una etapa devuelve texto vacío/en blanco.
+ * Indica un fallo de datos **no transitorio**: el `PointProcessingWorker` debe terminar en
+ * `Result.failure` con mensaje claro, nunca persistiendo un bloque sintético "canned".
+ */
+class BlankStageSynthesisException(
+    val pointCode: String,
+    val stage: PointExecutionStage,
+) : IllegalStateException(
+    "Síntesis vacía para punto $pointCode en etapa ${stage.name}: no se persiste un bloque falso.",
+)
+
+/**
  * Gestor de Cola Secuencial FIFO con Checkpointing Atómico y Resiliencia ante `PowerKeeper` (`MF-3.4`, `DT-ALTA-01`, `DT-ALTA-02`, `RN-06`).
  * - Procesa punto por punto y bloque por bloque sin solapamiento concurrente pesado.
  * - Persiste cada bloque atómico (`<= 12_288` chars) junto con su checkpoint transaccional.
@@ -89,12 +105,64 @@ interface AtomicCheckpointSink {
  */
 class FenixProcessingQueueManager(
     private val checkpointSink: AtomicCheckpointSink,
+    private val workEnqueuer: FifoWorkEnqueuer,
 ) {
+    companion object {
+        /** Identificador único global de la cola FIFO serializada (`DT-ALTA-01`). */
+        const val MASTER_FIFO_QUEUE_NAME = "FenixMasterProcessingQueue"
+
+        const val KEY_CATEDRA_ID = "key_catedra_id"
+        const val KEY_UNIT_ID = "key_unit_id"
+        const val KEY_POINT_CODES = "key_point_codes"
+        const val KEY_ERROR_MESSAGE = "key_error_message"
+    }
+
     private val queueMutex = Mutex()
     private val _progressState = MutableStateFlow(QueueProgressState())
     val progressState: StateFlow<QueueProgressState> = _progressState.asStateFlow()
 
     fun isAnyTaskActive(): Boolean = _progressState.value.isQueueActive
+
+    /**
+     * Construye el `OneTimeWorkRequest` de `PointProcessingWorker` con el `InputData`
+     * completo (catedraId, unitId, pointCodes). Puro y verificable en JVM.
+     */
+    fun buildSyllabusPointWorkRequest(
+        catedraId: String,
+        unitId: String,
+        pointCodes: List<String>,
+    ): OneTimeWorkRequest {
+        val inputData = Data.Builder()
+            .putString(KEY_CATEDRA_ID, catedraId)
+            .putString(KEY_UNIT_ID, unitId)
+            .putStringArray(KEY_POINT_CODES, pointCodes.toTypedArray())
+            .build()
+
+        return OneTimeWorkRequestBuilder<PointProcessingWorker>()
+            .setInputData(inputData)
+            .build()
+    }
+
+    /**
+     * Encola una unidad curricular completa bajo el identificador único global
+     * `MASTER_FIFO_QUEUE_NAME` con `ExistingWorkPolicy.APPEND_OR_REPLACE` (`DT-ALTA-01`).
+     *
+     * Garantiza serialización estrictamente FIFO: un envío posterior permanece `ENQUEUED`
+     * hasta que el anterior concluya, impidiendo dos pipelines de OCR/inferencia simultáneos
+     * en el Helio G81-Ultra (techo de 248 MB PSS).
+     */
+    fun enqueueSyllabusPointSequential(
+        catedraId: String,
+        unitId: String,
+        pointCodes: List<String>,
+    ) {
+        if (pointCodes.isEmpty()) return
+        workEnqueuer.enqueueUniqueWork(
+            MASTER_FIFO_QUEUE_NAME,
+            ExistingWorkPolicy.APPEND_OR_REPLACE,
+            buildSyllabusPointWorkRequest(catedraId, unitId, pointCodes),
+        )
+    }
 
     /**
      * Ejecuta o reanuda secuencialmente la lista de puntos curriculares de una unidad.
@@ -150,7 +218,10 @@ class FenixProcessingQueueManager(
 
                     val synthesizedRawText = stageSynthesizer(pointCode, stage)
                         .take(ProtocolBlockEntity.MAX_BLOCK_CHARS)
-                        .ifBlank { "Síntesis verificada para punto $pointCode (${stage.name})." }
+
+                    if (synthesizedRawText.isBlank()) {
+                        throw BlankStageSynthesisException(pointCode, stage)
+                    }
 
                     val nowMs = nowEpochMsProvider()
                     val globalOrder = (ptIdx * PointExecutionStage.entries.size) + stageIdx + 1
@@ -172,6 +243,8 @@ class FenixProcessingQueueManager(
                         checkpointId = "chk_${unitId}_${pointCode}_${stage.name}",
                         catedraId = catedraId,
                         unitId = unitId,
+                        pointCode = pointCode,
+                        stage = stage.name,
                         sectionType = stage.correspondingSection,
                         status = ProcessingStatus.COMPLETED,
                         lastCompletedPage = 1,

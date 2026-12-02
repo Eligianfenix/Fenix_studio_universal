@@ -33,7 +33,7 @@ import com.fenix.studio.core.database.model.ProtocolSectionType
         ),
     ],
     indices = [
-        Index(value = ["unit_id", "section_type"], unique = true),
+        Index(value = ["unit_id", "point_code", "stage"]),
         Index(value = ["catedra_id", "status"]),
     ],
 )
@@ -45,6 +45,18 @@ data class ProcessingCheckpointEntity(
     val catedraId: String,
     @ColumnInfo(name = "unit_id")
     val unitId: String,
+    /**
+     * Código del punto curricular (p. ej. `"1.1"`) al que pertenece este checkpoint.
+     * Permite granularidad por punto dentro de una misma unidad (DT-ALTA-02).
+     */
+    @ColumnInfo(name = "point_code")
+    val pointCode: String = "",
+    /**
+     * Nombre de la etapa canónica (`PointExecutionStage.name`) persistida en este checkpoint.
+     * Desacopla la reanudación de la etapa del `section_type` para reanudar en < 5 ms.
+     */
+    @ColumnInfo(name = "stage")
+    val stage: String = "",
     @ColumnInfo(name = "section_type")
     val sectionType: ProtocolSectionType,
     @ColumnInfo(name = "status")

@@ -12,6 +12,8 @@ package com.fenix.studio.core.database
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.fenix.studio.core.database.converter.FenixRoomConverters
 import com.fenix.studio.core.database.dao.ClassroomAndSyllabusDao
 import com.fenix.studio.core.database.dao.ProtocolBlockAndCheckpointDao
@@ -48,7 +50,7 @@ import com.fenix.studio.core.database.rag.RagChunkDao
         ChunkEntity::class,
         ChunkFtsEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 @TypeConverters(FenixRoomConverters::class)
@@ -57,4 +59,53 @@ abstract class FenixDatabase : RoomDatabase() {
     abstract fun protocolBlockAndCheckpointDao(): ProtocolBlockAndCheckpointDao
     abstract fun providerModelDao(): ProviderModelDao
     abstract fun ragChunkDao(): RagChunkDao
+
+    companion object {
+        /**
+         * Migración explícita 1→2 (DT-ALTA-02): añade granularidad por punto y etapa a
+         * `processing_checkpoints` y reemplaza el índice único `(unit_id, section_type)`
+         * por `(unit_id, point_code, stage)` para permitir múltiples puntos por unidad.
+         *
+         * La base todavía no se abre (el `Room.databaseBuilder` lo aporta P-06), por lo que
+         * no existe data a preservar; aún así la migración es explícita y **no** recurre a
+         * `fallbackToDestructiveMigration`.
+         */
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE processing_checkpoints ADD COLUMN point_code TEXT NOT NULL DEFAULT ''",
+                )
+                db.execSQL(
+                    "ALTER TABLE processing_checkpoints ADD COLUMN stage TEXT NOT NULL DEFAULT ''",
+                )
+                // Backfill: el manager v1 guardaba el pointCode en `partial_payload_hash`.
+                db.execSQL(
+                    "UPDATE processing_checkpoints SET point_code = partial_payload_hash " +
+                        "WHERE point_code = ''",
+                )
+                // `stage` se deriva del `section_type` legado mapeándolo al nombre canónico de
+                // `PointExecutionStage`; las secciones sin etapa (p. ej. PART_E_COMPARATIVE_TABLES)
+                // quedan '' para no inventar una etapa.
+                db.execSQL(
+                    "UPDATE processing_checkpoints SET stage = " +
+                        "CASE section_type " +
+                        "WHEN 'PART_0_INVENTORY' THEN 'PARTE_0_MAPA' " +
+                        "WHEN 'PART_A_EXPOSITORY_SYNTHESIS' THEN 'PARTE_A_DESARROLLO' " +
+                        "WHEN 'PART_B_LITERAL_QUOTES' THEN 'PARTE_B_CUADRO' " +
+                        "WHEN 'PART_C_APPLIED_CASES' THEN 'PARTE_C_DEBATE' " +
+                        "WHEN 'PART_D_ACTIVE_RECALL_15Q' THEN 'PARTE_D_AUTOEVALUACION' " +
+                        "WHEN 'PART_F_TECHNICAL_GLOSSARY' THEN 'PARTE_E_GLOSARIO' " +
+                        "ELSE '' END " +
+                        "WHERE stage = ''",
+                )
+                db.execSQL("DROP INDEX IF EXISTS index_processing_checkpoints_unit_id_section_type")
+                // Índice NO único: la idempotencia descansa en `checkpoint_id` (PK) + INSERT OR REPLACE.
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS " +
+                        "index_processing_checkpoints_unit_id_point_code_stage " +
+                        "ON processing_checkpoints (unit_id, point_code, stage)",
+                )
+            }
+        }
+    }
 }

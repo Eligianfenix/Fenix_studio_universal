@@ -21,6 +21,7 @@ import com.fenix.studio.core.document.pptx.NativeHorizontalProjectorDeck
 import com.fenix.studio.core.document.pptx.PptxSlideDeckGenerator
 import com.fenix.studio.core.document.queue.AtomicCheckpointSink
 import com.fenix.studio.core.document.queue.FenixProcessingQueueManager
+import com.fenix.studio.core.document.queue.FifoWorkEnqueuer
 import com.fenix.studio.core.document.queue.PointExecutionStage
 import com.fenix.studio.core.document.queue.PointQueueStatus
 import com.fenix.studio.core.document.video.LocalMp4VideoCapsuleSynthesizer
@@ -182,7 +183,10 @@ class OpenXmlStreamerAndQueueTest {
             PointExecutionStage.PARTE_A_DESARROLLO,
         )
 
-        val queueManager = FenixProcessingQueueManager(fakeSink)
+        val queueManager = FenixProcessingQueueManager(
+            fakeSink,
+            FifoWorkEnqueuer { _, _, _ -> },
+        )
         val executedSyntheses = mutableListOf<Pair<String, PointExecutionStage>>()
 
         queueManager.processOrResumePointsSequentially(
