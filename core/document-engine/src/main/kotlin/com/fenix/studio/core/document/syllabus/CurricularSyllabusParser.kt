@@ -256,6 +256,7 @@ class CurricularSyllabusParser {
             SyllabusUnit(
                 unitNumber = uBuilder.unitNumber,
                 unitTitle = uBuilder.title,
+                isImplicit = uBuilder.isImplicit,
                 points = uBuilder.points.map { pBuilder ->
                     val allPointText = pBuilder.title + " " +
                         pBuilder.concepts.joinToString(" ") { it.canonicalName }
@@ -579,6 +580,7 @@ class CurricularSyllabusParser {
             unitNumber = nextNum,
             officialLabel = "Unidad $nextNum",
             title = "Contenidos Analíticos Unidad $nextNum",
+            isImplicit = true,
         ).also { accumulator.add(it) }
     }
 
@@ -629,6 +631,7 @@ class CurricularSyllabusParser {
         val officialLabel: String,
         var title: String,
         val points: MutableList<PointBuilder> = ArrayList(),
+        val isImplicit: Boolean = false,
     )
 
     private class PointBuilder(

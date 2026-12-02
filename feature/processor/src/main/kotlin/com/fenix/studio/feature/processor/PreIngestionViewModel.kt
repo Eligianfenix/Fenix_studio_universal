@@ -16,8 +16,12 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.fenix.studio.core.database.model.ClassroomModality
 import com.fenix.studio.core.document.guardian.DocumentIngestionVerdict
 import com.fenix.studio.core.document.ingestion.AcademicDocumentFormat
+import com.fenix.studio.core.document.ingestion.CatedraMaterialDocument
+import com.fenix.studio.core.document.ingestion.CatedraProposalBuilder
+import com.fenix.studio.core.document.ingestion.CatedraProposalBundle
 import com.fenix.studio.core.document.ingestion.DocumentExtractionEngine
 import com.fenix.studio.core.document.ingestion.DocumentSource
 import com.fenix.studio.core.document.ingestion.MlKitLocalOcrEngine
@@ -115,13 +119,20 @@ class PreIngestionViewModel(
     private val engine: PreIngestionEngine,
     private val opener: DocumentOpener,
     private val ocrEngine: MlKitLocalOcrEngine? = null,
+    private val proposalBuilder: CatedraProposalBuilder = CatedraProposalBuilder(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PreIngestionUiState())
     val uiState: StateFlow<PreIngestionUiState> = _uiState.asStateFlow()
 
+    private val _proposalBuild = MutableStateFlow<ProposalBuildState>(ProposalBuildState.Idle)
+    val proposalBuild: StateFlow<ProposalBuildState> = _proposalBuild.asStateFlow()
+
     /** Resultados completos (con el texto sanitizado) para la pantalla siguiente. */
     private val outcomesByKey = LinkedHashMap<String, PreIngestionOutcome>()
+
+    /** Archivos elegidos con el selector, por URI. Guarda el `PickedDocument` completo. */
+    private val pickedByKey = LinkedHashMap<String, PickedDocument>()
 
     /** Hashes que ya existían antes de esta sesión (por ejemplo, de una cátedra guardada). */
     private val knownHashes = LinkedHashSet<String>()
@@ -154,6 +165,7 @@ class PreIngestionViewModel(
         val batch = pickedDocuments.distinctBy { it.uri }
         if (batch.isEmpty()) return
 
+        batch.forEach { picked -> pickedByKey[picked.uri] = picked }
         knownHashes.addAll(alreadyIngestedHashes)
         _uiState.update {
             it.copy(
@@ -190,12 +202,15 @@ class PreIngestionViewModel(
     /** Quita un archivo del lote (no borra nada del almacenamiento). */
     fun onRemove(key: String) {
         outcomesByKey.remove(key)
+        pickedByKey.remove(key)
         _uiState.update { state -> state.copy(items = state.items.filterNot { it.key == key }) }
     }
 
     /** Vacía el lote para empezar de nuevo. */
     fun onClearAll() {
         outcomesByKey.clear()
+        pickedByKey.clear()
+        _proposalBuild.value = ProposalBuildState.Idle
         _uiState.update {
             PreIngestionUiState(
                 isScanning = false,
@@ -210,6 +225,53 @@ class PreIngestionViewModel(
     /** Documentos listos para la etapa siguiente, en el orden en que se cargaron. */
     fun readyDocuments(): List<PreIngestionOutcome> =
         _uiState.value.items.mapNotNull { item -> outcomesByKey[item.key] }
+
+    /** Propuesta lista, si ya se construyó. */
+    val pendingProposal: CatedraProposalBundle?
+        get() = (_proposalBuild.value as? ProposalBuildState.Ready)?.bundle
+
+    /** Mensaje del último error al construir la propuesta, si lo hubo. */
+    val proposalError: String?
+        get() = (_proposalBuild.value as? ProposalBuildState.Error)?.message
+
+    /**
+     * Construye la propuesta de mapeo real (P0-7b1) a partir de los documentos que ya
+     * pasaron la pre-ingesta. Corre en `viewModelScope`; no persiste ni navega.
+     *
+     * Toma solo los outcomes `isReadyForIngestion` con `document != null`, los convierte
+     * en `CatedraMaterialDocument` (con su URI local) y delega en [proposalBuilder].
+     * [instruccionesPrompt] se reserva para el futuro cableado con la persistencia.
+     */
+    fun buildProposal(
+        subjectTitle: String,
+        modality: ClassroomModality,
+        programaYear: Int?,
+        instruccionesPrompt: String? = null,
+    ) {
+        val ready = outcomesByKey.mapNotNull { (uri, outcome) ->
+            val document = outcome.document
+            if (outcome.isReadyForIngestion && document != null) {
+                CatedraMaterialDocument(localUri = pickedByKey[uri]?.uri ?: uri, document = document)
+            } else {
+                null
+            }
+        }
+
+        if (ready.isEmpty()) {
+            _proposalBuild.value = ProposalBuildState.Error("No hay documentos listos para construir la propuesta.")
+            return
+        }
+
+        val catedraId = CatedraProposalBuilder.catedraIdFor(subjectTitle, programaYear, modality)
+        _proposalBuild.value = ProposalBuildState.Building
+        viewModelScope.launch {
+            val result = proposalBuilder.build(catedraId, subjectTitle, ready)
+            _proposalBuild.value = result.fold(
+                onSuccess = { ProposalBuildState.Ready(it) },
+                onFailure = { error -> ProposalBuildState.Error(error.message ?: "No se pudo construir la propuesta.") },
+            )
+        }
+    }
 
     private suspend fun process(picked: PickedDocument): PreIngestionOutcome {
         val source = runCatching { opener.open(picked) }.getOrNull()
@@ -261,4 +323,19 @@ class PreIngestionViewModel(
             )
         }
     }
+}
+
+/** Estado de la construcción de la propuesta de mapeo (P0-7b1). */
+sealed interface ProposalBuildState {
+    /** Todavía no se pidió construir nada. */
+    data object Idle : ProposalBuildState
+
+    /** Construcción en curso (corre en `viewModelScope`). */
+    data object Building : ProposalBuildState
+
+    /** Propuesta lista para revisión; no se persiste ni se navega acá. */
+    data class Ready(val bundle: CatedraProposalBundle) : ProposalBuildState
+
+    /** No se pudo construir (p. ej. sin programa analítico legible). */
+    data class Error(val message: String) : ProposalBuildState
 }

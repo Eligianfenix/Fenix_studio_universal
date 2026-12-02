@@ -51,12 +51,17 @@ data class SyllabusPoint(
 
 /**
  * Unidad pedagógica o eje temático del programa o proyecto guiado.
+ *
+ * [isImplicit] marca las unidades sintetizadas por el parser cuando el documento no
+ * declara contenedores explícitos (`UNIDAD`, `BOLILLA`, `MÓDULO`, …): no son evidencia
+ * curricular de que el texto sea un programa analítico.
  */
 @Serializable
 data class SyllabusUnit(
     val unitNumber: Int,
     val unitTitle: String,
     val points: List<SyllabusPoint>,
+    val isImplicit: Boolean = false,
 )
 
 /**
