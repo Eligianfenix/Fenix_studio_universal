@@ -19,6 +19,7 @@ import com.fenix.studio.core.accessibility.tts.NativePiperTtsEngine
 import com.fenix.studio.core.document.ingestion.PdfBoxRuntime
 import com.fenix.studio.feature.processor.PreIngestionViewModel
 import com.fenix.studio.feature.processor.ProcessorViewModel
+import com.fenix.studio.queue.FenixQueueRuntime
 
 /**
  * Edición de la creadora (`creator`).
@@ -33,6 +34,9 @@ object EditionConfig {
 object EditionBootstrap {
     fun initialize(context: Context) {
         PdfBoxRuntime.initialize(context)
+        // Cola única de proceso + WorkManager con la fábrica explícita. Debe correr antes
+        // de que P-06 encolar trabajo.
+        FenixQueueRuntime.initialize(context)
     }
 }
 

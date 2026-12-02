@@ -52,6 +52,7 @@ dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":core:database"))
     implementation(project(":core:document-engine"))
+    implementation(project(":core:network-ai"))
     implementation(project(":domain"))
 
     implementation(libs.androidx.core.ktx)

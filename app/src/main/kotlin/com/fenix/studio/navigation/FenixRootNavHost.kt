@@ -95,6 +95,11 @@ object FenixDestinations {
     const val P05A_PRE_INGESTION = "p05a_pre_ingestion"
     const val P05B_CURRICULAR_MATRIX = "p05b_curricular_matrix"
     const val P06_PROCESSING_MONITOR = "p06_processing_monitor"
+
+    /** Ruta con parámetro: el monitor necesita saber qué cátedra persistida mostrar. */
+    const val P06_ROUTE = "p06_processing_monitor/{catedraId}"
+
+    fun p06(catedraId: String): String = "p06_processing_monitor/$catedraId"
     const val P07_CLASSROOMS = "p07_classrooms"
     const val P08_CLASSROOM_DETAIL = "p08_classroom_detail"
     const val P09_FENIX_DOCS = "p09_fenix_docs"

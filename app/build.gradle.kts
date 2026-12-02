@@ -134,6 +134,12 @@ dependencies {
     "creatorImplementation"(project(":core:document-engine"))
     "creatorImplementation"(project(":feature:processor"))
     "creatorImplementation"(project(":core:voice-neural"))
+    // WorkManager solo existe en la edición creadora (cola de procesamiento).
+    "creatorImplementation"(libs.androidx.work.runtime.ktx)
+
+    // Room es supertipo de FenixDatabase: el código de la app toca la base directamente
+    // en P-06, así que necesita el runtime en el classpath de compilación.
+    implementation(libs.room.runtime)
 
     implementation(libs.hilt.android)
     implementation(libs.hilt.navigation.compose)

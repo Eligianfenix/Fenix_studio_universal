@@ -13,16 +13,25 @@ package com.fenix.studio.navigation
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
 import com.fenix.studio.edition.CreatorSessionHandle
 import com.fenix.studio.edition.CreatorSessionImpl
 import com.fenix.studio.feature.processor.CatedraPreorderedMapScreen
 import com.fenix.studio.feature.processor.PreIngestionScreen
+import com.fenix.studio.core.database.FenixDatabaseProvider
+import com.fenix.studio.feature.processor.PersistState
 import com.fenix.studio.feature.processor.ProcessingMonitorScreen
 import com.fenix.studio.feature.processor.ProcessorConfigScreen
 import com.fenix.studio.feature.processor.ProposalBuildState
+import com.fenix.studio.feature.processor.QueueMonitorViewModel
+import com.fenix.studio.feature.processor.RoomQueuePlanProvider
+import com.fenix.studio.queue.FenixQueueRuntime
 
 /**
  * Rutas exclusivas de la edición `creator` (`P-05`, `P-05a`, `P-05b`, `P-06`).
@@ -94,9 +103,15 @@ fun NavGraphBuilder.creatorRoutes(
         // `proposalView` incluye las reasignaciones manuales: es lo que se muestra y se guarda.
         val bundle by preIngestionViewModel.proposalView.collectAsState()
 
-        // P-06 sigue siendo una maqueta (`ProcessingMonitorScreen` opera sobre `matrixItems`).
-        // Por eso NO navegamos tras `Saved`: mostramos el banner de confirmación en esta
-        // pantalla y dejamos la cola de procesamiento para P-06 real.
+        // Al guardar, la propuesta ya está en Room: P-06 carga el plan desde ahí y la
+        // cola trabaja sobre IDs estables. Se sale de P-05b para no re-guardar.
+        LaunchedEffect(persistState) {
+            val saved = persistState as? PersistState.Saved ?: return@LaunchedEffect
+            navController.navigate(FenixDestinations.p06(saved.summary.catedraId)) {
+                popUpTo(FenixDestinations.P05B_CURRICULAR_MATRIX) { inclusive = true }
+            }
+        }
+
         CatedraPreorderedMapScreen(
             bundle = bundle,
             persistState = persistState,
@@ -107,16 +122,29 @@ fun NavGraphBuilder.creatorRoutes(
         )
     }
 
-    // P-06 Monitor de procesamiento
-    composable(FenixDestinations.P06_PROCESSING_MONITOR) {
-        val state by processorViewModel.uiState.collectAsState()
+    // P-06 Monitor de procesamiento real (P1)
+    composable(
+        route = FenixDestinations.P06_ROUTE,
+        arguments = listOf(navArgument("catedraId") { type = NavType.StringType }),
+    ) { entry ->
+        val catedraId = entry.arguments?.getString("catedraId").orEmpty()
+        val context = LocalContext.current
+        val monitorViewModel: QueueMonitorViewModel = viewModel(key = "queue_$catedraId") {
+            QueueMonitorViewModel(
+                queueManager = FenixQueueRuntime.queueManager(context),
+                planProvider = RoomQueuePlanProvider(
+                    FenixDatabaseProvider.get(context).classroomAndSyllabusDao(),
+                ),
+                catedraId = catedraId,
+            )
+        }
+        val monitorState by monitorViewModel.uiState.collectAsState()
+
         ProcessingMonitorScreen(
-            state = state,
+            state = monitorState,
+            onStartProcessing = monitorViewModel::startProcessing,
             onOpenEarlyReading = { _ ->
                 navController.navigate(FenixDestinations.P07_CLASSROOMS)
-            },
-            onExportFormatClick = { _ ->
-                // Exportación del taller: se implementa en la Etapa 1.
             },
         )
     }

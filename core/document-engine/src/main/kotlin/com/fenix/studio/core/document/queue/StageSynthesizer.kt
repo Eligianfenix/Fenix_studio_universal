@@ -33,5 +33,23 @@ data class SynthesizedStage(
  * trabajo con `Result.failure` y un mensaje explícito — nunca un texto sintético "canned".
  */
 fun interface StageSynthesizer {
-    suspend fun synthesize(pointCode: String, stage: PointExecutionStage): SynthesizedStage
+    /**
+     * @param catedraId cátedra a la que pertenece el punto.
+     * @param unitId id estable de la unidad (`<catedraId>_u<n>`).
+     * @param pointCode código oficial del punto (`1.1`, `2.3`, …).
+     * @param stage etapa a sintetizar.
+     */
+    suspend fun synthesize(
+        catedraId: String,
+        unitId: String,
+        pointCode: String,
+        stage: PointExecutionStage,
+    ): SynthesizedStage
 }
+
+/**
+ * Fallo de síntesis que **no se arregla reintentando**: contrato de salida incumplido,
+ * procedencia no sostenida o material insuficiente. El worker lo traduce a
+ * `Result.failure` en lugar de `Result.retry`.
+ */
+open class NonTransientSynthesisException(message: String) : IllegalStateException(message)

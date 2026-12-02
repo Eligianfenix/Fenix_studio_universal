@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+================================================================================
+PROYECTO: FÉNIX STUDIO — PLATAFORMA DE ACCESIBILIDAD Y PROCESAMIENTO ACADÉMICO
+PROPIEDAD INTELECTUAL Y AUTORÍA ORIGINAL: Eli Gian Cortez Leonardi
+LOCALIDAD: San Juan, Argentina
+ARCHIVO: app/src/creator/AndroidManifest.xml
+================================================================================
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <!--
+            Solo la edición creadora incluye WorkManager. FenixQueueRuntime lo inicializa
+            a mano con la fábrica que conoce la cola y el sintetizador BYOK, así que se
+            remueve el inicializador automático para no crear un WorkManager sin fábrica.
+            La edición estudiante no trae esta dependencia ni este nodo.
+        -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+    </application>
+
+</manifest>

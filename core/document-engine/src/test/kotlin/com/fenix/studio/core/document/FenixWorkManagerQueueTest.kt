@@ -125,7 +125,7 @@ class FenixWorkManagerQueueTest {
         val manager = FenixProcessingQueueManager(fakeSinkWith(completed, blocks), noOpEnqueuer)
 
         val synthesized = mutableListOf<Pair<String, PointExecutionStage>>()
-        val synthesizer = StageSynthesizer { code, stage ->
+        val synthesizer = StageSynthesizer { _, _, code, stage ->
             synthesized += code to stage
             synthesizedStage("síntesis $code ${stage.name}")
         }
@@ -174,7 +174,7 @@ class FenixWorkManagerQueueTest {
         val result = PointProcessingWorkerLogic.run(
             inputData = Data.Builder().build(),
             queueManager = manager,
-            stageSynthesizer = StageSynthesizer { _, _ -> synthesizedStage("x") },
+            stageSynthesizer = StageSynthesizer { _, _, _, _ -> synthesizedStage("x") },
         )
 
         assertTrue(result is ListenableWorker.Result.Failure)
@@ -190,7 +190,7 @@ class FenixWorkManagerQueueTest {
         val blocks = mutableListOf<ProtocolBlockEntity>()
         val manager = FenixProcessingQueueManager(fakeSinkWith(completed, blocks), noOpEnqueuer)
 
-        val synthesizer = StageSynthesizer { code, stage ->
+        val synthesizer = StageSynthesizer { _, _, code, stage ->
             if (stage == PointExecutionStage.PARTE_0_MAPA) {
                 synthesizedStage("")
             } else {
@@ -210,6 +210,35 @@ class FenixWorkManagerQueueTest {
         assertNotNull(message)
         assertTrue(message!!.contains("Síntesis vacía"))
         assertTrue(blocks.isEmpty())
+    }
+
+    @Test
+    fun `oversized synthesis fails instead of being truncated and persisted`() = runTest {
+        val completed = mutableMapOf<String, MutableSet<PointExecutionStage>>()
+        val blocks = mutableListOf<ProtocolBlockEntity>()
+        val manager = FenixProcessingQueueManager(fakeSinkWith(completed, blocks), noOpEnqueuer)
+
+        val oversized = "X".repeat(ProtocolBlockEntity.MAX_BLOCK_CHARS + 1)
+        val synthesizer = StageSynthesizer { _, _, code, stage ->
+            if (stage == PointExecutionStage.PARTE_0_MAPA) {
+                synthesizedStage(oversized)
+            } else {
+                synthesizedStage("texto $code ${stage.name}")
+            }
+        }
+
+        val result = PointProcessingWorkerLogic.run(
+            inputData = inputData("cat-01", "unit-01", listOf("1.1")),
+            queueManager = manager,
+            stageSynthesizer = synthesizer,
+        )
+
+        assertTrue(result is ListenableWorker.Result.Failure)
+        val message = (result as ListenableWorker.Result.Failure)
+            .outputData.getString(FenixProcessingQueueManager.KEY_ERROR_MESSAGE)
+        assertNotNull(message)
+        assertTrue(message!!.contains("supera"))
+        assertTrue(blocks.isEmpty(), "no debe persistirse un bloque recortado")
     }
 
     @Test
@@ -282,7 +311,7 @@ class FenixWorkManagerQueueTest {
             catedraId = "cat-01",
             unitId = "unit-01",
             pointCodesInOrder = listOf("1.1"),
-        ) { _, stage ->
+        ) { _, _, _, stage ->
             synthesized += stage
             synthesizedStage("texto para ${stage.name}")
         }
@@ -303,7 +332,7 @@ class FenixWorkManagerQueueTest {
         val result = PointProcessingWorkerLogic.run(
             inputData = inputData("cat-01", "unit-01", listOf("1.1")),
             queueManager = manager,
-            stageSynthesizer = StageSynthesizer { _, _ ->
+            stageSynthesizer = StageSynthesizer { _, _, _, _ ->
                 synthesizedStage(
                     text = "Es obligatorio presentar el trabajo final en el plazo indicado.",
                     ontologicalTag = OntologicalPropositionTag.DEONTIC_NORM_RULE,
@@ -329,7 +358,7 @@ class FenixWorkManagerQueueTest {
         val result = PointProcessingWorkerLogic.run(
             inputData = inputData("cat-01", "unit-01", listOf("1.1")),
             queueManager = manager,
-            stageSynthesizer = StageSynthesizer { _, _ ->
+            stageSynthesizer = StageSynthesizer { _, _, _, _ ->
                 synthesizedStage(
                     text = "El estrés produce insomnio.",
                     ontologicalTag = OntologicalPropositionTag.CORRELATION_ASSOCIATION,

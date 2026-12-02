@@ -34,7 +34,7 @@ import kotlinx.coroutines.withContext
 class ByokTeacherChatEngine(
     private val vault: FenixKeystoreVault?,
     private val transport: ChatCompletionTransport = JsonChatCompletionTransport(),
-    private val keylessFallback: TeacherChatEngine = FenixTeacherKeylessService(),
+    private val keylessFallback: TeacherChatEngine? = FenixTeacherKeylessService(),
     private val providers: List<AiProviderSpec> = AiProviderCatalog.byokProviders(),
 ) : TeacherChatEngine {
 
@@ -72,7 +72,13 @@ class ByokTeacherChatEngine(
             }
         }
 
-        val fallbackOutcome = keylessFallback.sendChatToFenixTeacherResult(
+        val fallback = keylessFallback
+            ?: return@withContext lastFailure ?: TeacherChatOutcome.Failure(
+                kind = com.fenix.studio.core.network.teacher.TeacherChatFailureKind.EMPTY_RESPONSE,
+                detail = "No hay una clave BYOK configurada para este motor.",
+            )
+
+        val fallbackOutcome = fallback.sendChatToFenixTeacherResult(
             userPrompt = userPrompt,
             systemInstruction = systemInstruction,
             conversationHistory = conversationHistory,
@@ -80,7 +86,7 @@ class ByokTeacherChatEngine(
         )
         if (fallbackOutcome is TeacherChatOutcome.Success) {
             lastRespondingProviderLabel =
-                keylessFallback.lastRespondingProviderLabel ?: "Red comunitaria sin clave"
+                fallback.lastRespondingProviderLabel ?: "Red comunitaria sin clave"
             return@withContext fallbackOutcome
         }
 

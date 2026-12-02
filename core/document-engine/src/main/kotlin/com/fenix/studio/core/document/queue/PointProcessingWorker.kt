@@ -78,7 +78,7 @@ object PointProcessingWorkerLogic {
                 catedraId = catedraId,
                 unitId = unitId,
                 pointCodesInOrder = pointCodes,
-            ) { pointCode, stage -> synthesizer.synthesize(pointCode, stage) }
+            ) { _, _, pointCode, stage -> synthesizer.synthesize(catedraId, unitId, pointCode, stage) }
             ListenableWorker.Result.success()
         } catch (cancelEx: CancellationException) {
             throw cancelEx
@@ -88,6 +88,10 @@ object PointProcessingWorkerLogic {
                     "Síntesis vacía para punto ${blankEx.pointCode} en etapa " +
                         "${blankEx.stage.name}: no se persistió ningún bloque.",
                 ),
+            )
+        } catch (nonTransient: NonTransientSynthesisException) {
+            ListenableWorker.Result.failure(
+                failureData(nonTransient.message ?: "La síntesis no respetó el contrato del protocolo."),
             )
         } catch (lintEx: OntologicalLintViolationException) {
             ListenableWorker.Result.failure(
@@ -111,8 +115,8 @@ object PointProcessingWorkerLogic {
  * `WorkerFactory` explícito para `PointProcessingWorker` (`DT-ALTA-01`).
  *
  * Se elige una fábrica manual en lugar de `@HiltWorker` porque, en esta etapa (P0-5a):
- *  - `StageSynthesizer` es intencionalmente `null` (la implementación llega en P1), y
- *  - `FenixDatabase` aún no tiene proveedor Hilt (lo aporta P-06 con `Room.databaseBuilder`).
+ *  - la implementación de `StageSynthesizer` la aporta la edición creadora, que la
+ *    construye con las claves BYOK del usuario (nunca con texto canned).
  * La fábrica conserva las dependencias y devuelve `null` para cualquier otro worker.
  */
 class FenixWorkerFactory(

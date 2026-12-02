@@ -99,6 +99,22 @@ class BlankStageSynthesisException(
 )
 
 /**
+ * La síntesis supera el máximo persistible de un bloque.
+ *
+ * No se recorta: guardar un texto cortado como si estuviera completo sería un éxito
+ * parcial silencioso. La etapa falla con mensaje y la persona puede acotar el punto.
+ */
+class StageSynthesisTooLongException(
+    val pointCode: String,
+    val stage: PointExecutionStage,
+    val length: Int,
+) : NonTransientSynthesisException(
+    "La síntesis de $pointCode en etapa ${stage.name} tiene $length caracteres y supera el " +
+        "máximo persistible de ${ProtocolBlockEntity.MAX_BLOCK_CHARS}. " +
+        "No se recorta ni se guarda un bloque parcial.",
+)
+
+/**
  * Excepción tipada lanzada cuando la proposición sintetizada no pasa el `OntologicalLinter`.
  *
  * Es un fallo **no transitorio**: la etiqueta declarada contradice al texto (por ejemplo,
@@ -192,7 +208,12 @@ class FenixProcessingQueueManager(
         unitId: String,
         pointCodesInOrder: List<String>,
         nowEpochMsProvider: () -> Long = { System.currentTimeMillis() },
-        stageSynthesizer: suspend (pointCode: String, stage: PointExecutionStage) -> SynthesizedStage,
+        stageSynthesizer: suspend (
+            catedraId: String,
+            unitId: String,
+            pointCode: String,
+            stage: PointExecutionStage,
+        ) -> SynthesizedStage,
     ) = queueMutex.withLock {
         if (pointCodesInOrder.isEmpty()) return@withLock
 
@@ -236,12 +257,18 @@ class FenixProcessingQueueManager(
 
                     _progressState.value = _progressState.value.copy(currentStage = stage)
 
-                    val synthesized = stageSynthesizer(pointCode, stage)
+                    val synthesized = stageSynthesizer(catedraId, unitId, pointCode, stage)
                     val synthesizedRawText = synthesized.text
-                        .take(ProtocolBlockEntity.MAX_BLOCK_CHARS)
 
                     if (synthesizedRawText.isBlank()) {
                         throw BlankStageSynthesisException(pointCode, stage)
+                    }
+                    if (synthesizedRawText.length > ProtocolBlockEntity.MAX_BLOCK_CHARS) {
+                        throw StageSynthesisTooLongException(
+                            pointCode = pointCode,
+                            stage = stage,
+                            length = synthesizedRawText.length,
+                        )
                     }
 
                     // El bloque hereda la etiqueta declarada por el sintetizador, no una fija.

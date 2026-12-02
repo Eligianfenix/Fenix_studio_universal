@@ -197,7 +197,7 @@ class OpenXmlStreamerAndQueueTest {
             unitId = "unit-01",
             pointCodesInOrder = listOf("1.1", "1.2", "1.3"),
             nowEpochMsProvider = { 50_000L },
-        ) { ptCode, stage ->
+        ) { _, _, ptCode, stage ->
             executedSyntheses += ptCode to stage
             SynthesizedStage(
                 text = "Texto sintetizado para $ptCode - ${stage.name}",
