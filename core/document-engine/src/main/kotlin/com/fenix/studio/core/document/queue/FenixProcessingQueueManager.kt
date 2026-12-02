@@ -20,6 +20,10 @@ import com.fenix.studio.core.database.model.EpistemicStateDb
 import com.fenix.studio.core.database.model.OntologicalCategoryDb
 import com.fenix.studio.core.database.model.ProcessingStatus
 import com.fenix.studio.core.database.model.ProtocolSectionType
+import com.fenix.studio.domain.protocolv3.validation.EpistemicStateTag
+import com.fenix.studio.domain.protocolv3.validation.OntologicalLinter
+import com.fenix.studio.domain.protocolv3.validation.OntologicalPropositionTag
+import com.fenix.studio.domain.protocolv3.validation.TaggedPropositionCandidate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -92,6 +96,22 @@ class BlankStageSynthesisException(
     val stage: PointExecutionStage,
 ) : IllegalStateException(
     "Síntesis vacía para punto $pointCode en etapa ${stage.name}: no se persiste un bloque falso.",
+)
+
+/**
+ * Excepción tipada lanzada cuando la proposición sintetizada no pasa el `OntologicalLinter`.
+ *
+ * Es un fallo **no transitorio**: la etiqueta declarada contradice al texto (por ejemplo,
+ * `[CORRELACIÓN / ASOCIACIÓN]` con un verbo causal). Reintentar no lo arregla; el worker
+ * debe terminar en `Result.failure` sin persistir el bloque ni el checkpoint.
+ */
+class OntologicalLintViolationException(
+    val pointCode: String,
+    val stage: PointExecutionStage,
+    val violations: List<String>,
+) : IllegalStateException(
+    "Etiquetado ontológico inválido para punto $pointCode en etapa ${stage.name}: " +
+        violations.joinToString(" ") + " No se persiste el bloque.",
 )
 
 /**
@@ -172,7 +192,7 @@ class FenixProcessingQueueManager(
         unitId: String,
         pointCodesInOrder: List<String>,
         nowEpochMsProvider: () -> Long = { System.currentTimeMillis() },
-        stageSynthesizer: suspend (pointCode: String, stage: PointExecutionStage) -> String,
+        stageSynthesizer: suspend (pointCode: String, stage: PointExecutionStage) -> SynthesizedStage,
     ) = queueMutex.withLock {
         if (pointCodesInOrder.isEmpty()) return@withLock
 
@@ -216,25 +236,45 @@ class FenixProcessingQueueManager(
 
                     _progressState.value = _progressState.value.copy(currentStage = stage)
 
-                    val synthesizedRawText = stageSynthesizer(pointCode, stage)
+                    val synthesized = stageSynthesizer(pointCode, stage)
+                    val synthesizedRawText = synthesized.text
                         .take(ProtocolBlockEntity.MAX_BLOCK_CHARS)
 
                     if (synthesizedRawText.isBlank()) {
                         throw BlankStageSynthesisException(pointCode, stage)
                     }
 
+                    // El bloque hereda la etiqueta declarada por el sintetizador, no una fija.
+                    // Si el linter la rechaza, se falla antes de tocar Room (sin bloque parcial).
+                    val blockId = "${unitId}_${pointCode}_${stage.name}"
+                    val lintReport = OntologicalLinter.lintProposition(
+                        TaggedPropositionCandidate(
+                            id = blockId,
+                            ontologicalTag = synthesized.ontologicalTag,
+                            epistemicState = synthesized.epistemicState,
+                            statementText = synthesizedRawText,
+                        ),
+                    )
+                    if (!lintReport.isValid) {
+                        throw OntologicalLintViolationException(
+                            pointCode = pointCode,
+                            stage = stage,
+                            violations = lintReport.violations,
+                        )
+                    }
+
                     val nowMs = nowEpochMsProvider()
                     val globalOrder = (ptIdx * PointExecutionStage.entries.size) + stageIdx + 1
 
                     val atomicBlock = ProtocolBlockEntity(
-                        blockId = "${unitId}_${pointCode}_${stage.name}",
+                        blockId = blockId,
                         catedraId = catedraId,
                         unitId = unitId,
                         pointCode = pointCode,
                         sectionType = stage.correspondingSection,
                         blockOrder = globalOrder,
-                        epistemicState = EpistemicStateDb.FUENTE,
-                        ontologicalCategory = OntologicalCategoryDb.EMPIRICAL_FACT,
+                        epistemicState = synthesized.epistemicState.toDb(),
+                        ontologicalCategory = synthesized.ontologicalTag.toDb(),
                         rawText = synthesizedRawText,
                         createdAtEpochMs = nowMs,
                     )
@@ -272,4 +312,25 @@ class FenixProcessingQueueManager(
             )
         }
     }
+}
+
+/**
+ * Traducción explícita de la etiqueta de dominio a la columna de Room.
+ *
+ * `when` exhaustivo a propósito: si se agrega una etiqueta nueva al dominio, esto deja de
+ * compilar en vez de caer en un `else` que persistiría una categoría equivocada.
+ */
+private fun EpistemicStateTag.toDb(): EpistemicStateDb = when (this) {
+    EpistemicStateTag.FUENTE -> EpistemicStateDb.FUENTE
+    EpistemicStateTag.INFERENCIA -> EpistemicStateDb.INFERENCIA
+    EpistemicStateTag.EXTERNO -> EpistemicStateDb.EXTERNO
+}
+
+private fun OntologicalPropositionTag.toDb(): OntologicalCategoryDb = when (this) {
+    OntologicalPropositionTag.EMPIRICAL_FACT -> OntologicalCategoryDb.EMPIRICAL_FACT
+    OntologicalPropositionTag.CORRELATION_ASSOCIATION -> OntologicalCategoryDb.CORRELATION_ASSOCIATION
+    OntologicalPropositionTag.THEORETICAL_HYPOTHESIS -> OntologicalCategoryDb.THEORETICAL_HYPOTHESIS
+    OntologicalPropositionTag.AUTHORIAL_INTERPRETATION -> OntologicalCategoryDb.AUTHORIAL_INTERPRETATION
+    OntologicalPropositionTag.FORMAL_AXIOM_PROOF -> OntologicalCategoryDb.FORMAL_AXIOM_PROOF
+    OntologicalPropositionTag.DEONTIC_NORM_RULE -> OntologicalCategoryDb.DEONTIC_NORM_RULE
 }

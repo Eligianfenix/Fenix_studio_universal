@@ -28,6 +28,9 @@ import com.fenix.studio.core.document.queue.PointExecutionStage
 import com.fenix.studio.core.document.queue.PointProcessingWorkerLogic
 import com.fenix.studio.core.document.queue.RoomAtomicCheckpointSink
 import com.fenix.studio.core.document.queue.StageSynthesizer
+import com.fenix.studio.core.document.queue.SynthesizedStage
+import com.fenix.studio.domain.protocolv3.validation.EpistemicStateTag
+import com.fenix.studio.domain.protocolv3.validation.OntologicalPropositionTag
 import com.fenix.studio.core.document.queue.stageFromStoredValue
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertArrayEquals
@@ -40,6 +43,13 @@ import org.junit.jupiter.api.Test
 class FenixWorkManagerQueueTest {
 
     private val noOpEnqueuer = FifoWorkEnqueuer { _, _, _ -> }
+
+    /** Etapa sintetizada de prueba: el contenido no importa, la etiqueta declarada sí. */
+    private fun synthesizedStage(
+        text: String,
+        ontologicalTag: OntologicalPropositionTag = OntologicalPropositionTag.THEORETICAL_HYPOTHESIS,
+        epistemicState: EpistemicStateTag = EpistemicStateTag.INFERENCIA,
+    ) = SynthesizedStage(text = text, epistemicState = epistemicState, ontologicalTag = ontologicalTag)
 
     private fun fakeSinkWith(
         completedStagesByPoint: MutableMap<String, MutableSet<PointExecutionStage>>,
@@ -117,7 +127,7 @@ class FenixWorkManagerQueueTest {
         val synthesized = mutableListOf<Pair<String, PointExecutionStage>>()
         val synthesizer = StageSynthesizer { code, stage ->
             synthesized += code to stage
-            "síntesis $code ${stage.name}"
+            synthesizedStage("síntesis $code ${stage.name}")
         }
 
         val result = PointProcessingWorkerLogic.run(
@@ -164,7 +174,7 @@ class FenixWorkManagerQueueTest {
         val result = PointProcessingWorkerLogic.run(
             inputData = Data.Builder().build(),
             queueManager = manager,
-            stageSynthesizer = StageSynthesizer { _, _ -> "x" },
+            stageSynthesizer = StageSynthesizer { _, _ -> synthesizedStage("x") },
         )
 
         assertTrue(result is ListenableWorker.Result.Failure)
@@ -181,7 +191,11 @@ class FenixWorkManagerQueueTest {
         val manager = FenixProcessingQueueManager(fakeSinkWith(completed, blocks), noOpEnqueuer)
 
         val synthesizer = StageSynthesizer { code, stage ->
-            if (stage == PointExecutionStage.PARTE_0_MAPA) "" else "texto $code ${stage.name}"
+            if (stage == PointExecutionStage.PARTE_0_MAPA) {
+                synthesizedStage("")
+            } else {
+                synthesizedStage("texto $code ${stage.name}")
+            }
         }
 
         val result = PointProcessingWorkerLogic.run(
@@ -270,12 +284,65 @@ class FenixWorkManagerQueueTest {
             pointCodesInOrder = listOf("1.1"),
         ) { _, stage ->
             synthesized += stage
-            "texto para ${stage.name}"
+            synthesizedStage("texto para ${stage.name}")
         }
 
         assertTrue(PointExecutionStage.PARTE_A_DESARROLLO !in synthesized)
         assertTrue(PointExecutionStage.PARTE_B_CUADRO !in synthesized)
         assertEquals(4, synthesized.size) // 6 etapas - 2 ya completadas
+    }
+
+    @Test
+    fun `declared epistemic state and ontological tag reach Room without defaults`() = runTest {
+        val blocks = mutableListOf<ProtocolBlockEntity>()
+        val manager = FenixProcessingQueueManager(
+            fakeSinkWith(mutableMapOf(), blocks),
+            noOpEnqueuer,
+        )
+
+        val result = PointProcessingWorkerLogic.run(
+            inputData = inputData("cat-01", "unit-01", listOf("1.1")),
+            queueManager = manager,
+            stageSynthesizer = StageSynthesizer { _, _ ->
+                synthesizedStage(
+                    text = "Es obligatorio presentar el trabajo final en el plazo indicado.",
+                    ontologicalTag = OntologicalPropositionTag.DEONTIC_NORM_RULE,
+                    epistemicState = EpistemicStateTag.EXTERNO,
+                )
+            },
+        )
+
+        assertTrue(result is ListenableWorker.Result.Success)
+        assertEquals(6, blocks.size)
+        assertTrue(blocks.all { it.ontologicalCategory == OntologicalCategoryDb.DEONTIC_NORM_RULE })
+        assertTrue(blocks.all { it.epistemicState == EpistemicStateDb.EXTERNO })
+    }
+
+    @Test
+    fun `linter rejects a correlation tag with a causal verb and persists no block`() = runTest {
+        val blocks = mutableListOf<ProtocolBlockEntity>()
+        val manager = FenixProcessingQueueManager(
+            fakeSinkWith(mutableMapOf(), blocks),
+            noOpEnqueuer,
+        )
+
+        val result = PointProcessingWorkerLogic.run(
+            inputData = inputData("cat-01", "unit-01", listOf("1.1")),
+            queueManager = manager,
+            stageSynthesizer = StageSynthesizer { _, _ ->
+                synthesizedStage(
+                    text = "El estrés produce insomnio.",
+                    ontologicalTag = OntologicalPropositionTag.CORRELATION_ASSOCIATION,
+                )
+            },
+        )
+
+        assertTrue(result is ListenableWorker.Result.Failure)
+        val message = (result as ListenableWorker.Result.Failure)
+            .outputData.getString(FenixProcessingQueueManager.KEY_ERROR_MESSAGE)
+        assertNotNull(message)
+        assertTrue(message!!.contains("Etiquetado ontológico inválido"))
+        assertTrue(blocks.isEmpty())
     }
 
     private fun completedCheckpoint(

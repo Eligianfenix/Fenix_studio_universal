@@ -53,9 +53,9 @@ data class ProtocolBlockEntity(
     @ColumnInfo(name = "block_order")
     val blockOrder: Int,
     @ColumnInfo(name = "epistemic_state")
-    val epistemicState: EpistemicStateDb = EpistemicStateDb.FUENTE,
+    val epistemicState: EpistemicStateDb,
     @ColumnInfo(name = "ontological_category")
-    val ontologicalCategory: OntologicalCategoryDb = OntologicalCategoryDb.EMPIRICAL_FACT,
+    val ontologicalCategory: OntologicalCategoryDb,
     @ColumnInfo(name = "raw_text")
     val rawText: String,
     @ColumnInfo(name = "source_citation")

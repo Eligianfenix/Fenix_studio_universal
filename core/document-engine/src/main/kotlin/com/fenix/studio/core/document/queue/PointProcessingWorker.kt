@@ -89,6 +89,14 @@ object PointProcessingWorkerLogic {
                         "${blankEx.stage.name}: no se persistió ningún bloque.",
                 ),
             )
+        } catch (lintEx: OntologicalLintViolationException) {
+            ListenableWorker.Result.failure(
+                failureData(
+                    "Etiquetado ontológico inválido para punto ${lintEx.pointCode} en etapa " +
+                        "${lintEx.stage.name}: ${lintEx.violations.joinToString(" ")} " +
+                        "No se persistió ningún bloque.",
+                ),
+            )
         } catch (transientEx: Exception) {
             ListenableWorker.Result.retry()
         }

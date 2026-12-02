@@ -24,6 +24,9 @@ import com.fenix.studio.core.document.queue.FenixProcessingQueueManager
 import com.fenix.studio.core.document.queue.FifoWorkEnqueuer
 import com.fenix.studio.core.document.queue.PointExecutionStage
 import com.fenix.studio.core.document.queue.PointQueueStatus
+import com.fenix.studio.core.document.queue.SynthesizedStage
+import com.fenix.studio.domain.protocolv3.validation.EpistemicStateTag
+import com.fenix.studio.domain.protocolv3.validation.OntologicalPropositionTag
 import com.fenix.studio.core.document.video.LocalMp4VideoCapsuleSynthesizer
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -196,7 +199,11 @@ class OpenXmlStreamerAndQueueTest {
             nowEpochMsProvider = { 50_000L },
         ) { ptCode, stage ->
             executedSyntheses += ptCode to stage
-            "Texto sintetizado para $ptCode - ${stage.name}"
+            SynthesizedStage(
+                text = "Texto sintetizado para $ptCode - ${stage.name}",
+                epistemicState = EpistemicStateTag.INFERENCIA,
+                ontologicalTag = OntologicalPropositionTag.THEORETICAL_HYPOTHESIS,
+            )
         }
 
         // "1.1" jamás debe volver a ejecutarse (0 etapas); "1.2" solo ejecuta las 4 etapas faltantes; "1.3" ejecuta las 6 etapas = 10 llamadas totales
