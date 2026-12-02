@@ -13,6 +13,7 @@ package com.fenix.studio.feature.auth
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -45,5 +46,63 @@ class OnboardingAuthViewModelTest {
         viewModel.onRequiredTycVersionUpdated("1.2")
         assertFalse(viewModel.uiState.value.isProceedEnabled)
         assertFalse(viewModel.onProceedToHomeChat())
+    }
+
+    @Test
+    fun `accepting the TyC persists version and timestamp`() {
+        val saved = mutableListOf<Pair<String?, Long?>>()
+        val viewModel = OnboardingAuthViewModel(
+            persistTycAcceptance = { version, timestamp -> saved += version to timestamp },
+        )
+
+        viewModel.onTycScrolledToBottom()
+        viewModel.onToggleTycAcceptance(checked = true, nowEpochMs = 1_730_000_000_000L)
+
+        assertEquals(listOf<Pair<String?, Long?>>("1.1" to 1_730_000_000_000L), saved)
+    }
+
+    @Test
+    fun `accepting before scrolling persists nothing`() {
+        val saved = mutableListOf<Pair<String?, Long?>>()
+        val viewModel = OnboardingAuthViewModel(
+            persistTycAcceptance = { version, timestamp -> saved += version to timestamp },
+        )
+
+        viewModel.onToggleTycAcceptance(checked = true, nowEpochMs = 1_730_000_000_000L)
+
+        assertTrue(saved.isEmpty(), "la aceptación sin leer el contrato no debe persistirse")
+        assertFalse(viewModel.uiState.value.isProceedEnabled)
+    }
+
+    @Test
+    fun `revoking the acceptance clears the persisted record`() {
+        val saved = mutableListOf<Pair<String?, Long?>>()
+        val viewModel = OnboardingAuthViewModel(
+            persistTycAcceptance = { version, timestamp -> saved += version to timestamp },
+        )
+
+        viewModel.onTycScrolledToBottom()
+        viewModel.onToggleTycAcceptance(checked = true, nowEpochMs = 1_730_000_000_000L)
+        viewModel.onToggleTycAcceptance(checked = false, nowEpochMs = 1_730_000_001_000L)
+
+        assertEquals(listOf<Pair<String?, Long?>>("1.1" to 1_730_000_000_000L, null to null), saved)
+        assertNull(viewModel.uiState.value.acceptedTycVersion)
+    }
+
+    @Test
+    fun `only the current version is restored on startup`() {
+        val current = OnboardingAuthViewModel(
+            initialStoredTycVersion = OnboardingAuthState.CURRENT_TYC_VERSION,
+            initialAcceptedTimestampEpochMs = 1_730_000_000_000L,
+        )
+        assertTrue(current.uiState.value.isProceedEnabled)
+        assertEquals(1_730_000_000_000L, current.uiState.value.acceptedTimestampEpochMs)
+
+        val outdated = OnboardingAuthViewModel(
+            initialStoredTycVersion = "0.9",
+            initialAcceptedTimestampEpochMs = 1_700_000_000_000L,
+        )
+        assertFalse(outdated.uiState.value.isProceedEnabled)
+        assertNull(outdated.uiState.value.acceptedTimestampEpochMs)
     }
 }

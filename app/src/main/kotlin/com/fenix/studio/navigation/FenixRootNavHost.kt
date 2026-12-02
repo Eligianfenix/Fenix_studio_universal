@@ -65,6 +65,7 @@ import com.fenix.studio.edition.rememberCreatorSessionHandle
 import com.fenix.studio.edition.rememberTtsEngine
 import com.fenix.studio.feature.auth.OnboardingAuthScreen
 import com.fenix.studio.feature.auth.OnboardingAuthViewModel
+import com.fenix.studio.feature.auth.OnboardingPreferences
 import com.fenix.studio.feature.classrooms.ClassroomDetailScreen
 import com.fenix.studio.feature.classrooms.ClassroomListScreen
 import com.fenix.studio.feature.classrooms.ClassroomsViewModel
@@ -115,7 +116,14 @@ fun FenixRootNavHost(
     val typography = MaterialTheme.typography
 
     // ViewModels de funcionalidades
-    val authViewModel: OnboardingAuthViewModel = viewModel()
+    val onboardingPreferences = remember(context) { OnboardingPreferences(context.applicationContext) }
+    val authViewModel: OnboardingAuthViewModel = viewModel {
+        OnboardingAuthViewModel(
+            initialStoredTycVersion = onboardingPreferences.storedTycVersion(),
+            initialAcceptedTimestampEpochMs = onboardingPreferences.storedAcceptedTimestamp(),
+            persistTycAcceptance = onboardingPreferences::saveAcceptance,
+        )
+    }
     val homeChatViewModel: HomeChatViewModel = viewModel()
     val settingsViewModel: SettingsAndByokVaultViewModel = viewModel {
         SettingsAndByokVaultViewModel.persistent(context)
@@ -238,8 +246,13 @@ fun FenixRootNavHost(
                     onMarkTycScrolledToBottom = authViewModel::onTycScrolledToBottom,
                     onToggleTycAcceptance = authViewModel::onToggleTycAcceptance,
                     onSelectEntryMode = authViewModel::onSelectEntryMode,
-                    onProceedClick = { navController.navigate(FenixDestinations.P02_HOME_CHAT) },
-                    onQuickEscapeClick = { navController.navigate(FenixDestinations.P02_HOME_CHAT) },
+                    // La aceptación del TyC es requisito (RN-16): no hay escape que la omita.
+                    onProceedClick = {
+                        if (authViewModel.onProceedToHomeChat()) {
+                            navController.navigate(FenixDestinations.P02_HOME_CHAT)
+                        }
+                    },
+                    onQuickEscapeClick = null,
                 )
             }
 

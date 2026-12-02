@@ -88,18 +88,23 @@ fun OnboardingAuthScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
-                    onClick = { onQuickEscapeClick?.invoke() ?: onProceedClick() },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .fenixMinTouchTarget(),
-                ) {
-                    Text(
-                        text = "✕",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.onSurfaceVariant,
-                        fontWeight = FontWeight.Bold,
-                    )
+                // Sin escape rápido: omitir la aceptación del contrato violaría RN-16.
+                if (onQuickEscapeClick != null) {
+                    IconButton(
+                        onClick = onQuickEscapeClick,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .fenixMinTouchTarget(),
+                    ) {
+                        Text(
+                            text = "✕",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.onSurfaceVariant,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.size(48.dp))
                 }
 
                 Text(

@@ -205,13 +205,30 @@ class PreIngestionEngine(
         // Un DOCX o un TXT corto no se arregla con OCR: no tiene sentido pedirlo.
         guardianVerdict == DocumentIngestionVerdict.OCR_REQUIRED_WARNING &&
             !document.format.usesOcr -> {
-            DocumentIngestionVerdict.TEXT_LAYER_NATIVE to
-                ("'${document.fileName}' tiene poco texto (${"%.1f".format(density)} chars/página), " +
-                    "pero ${document.format.displayLabel} no requiere OCR.")
+            DocumentIngestionVerdict.TEXT_LAYER_NATIVE to mergeWarnings(
+                guardianWarning,
+                document.warnings,
+                "'${document.fileName}' tiene poco texto (${"%.1f".format(density)} chars/página), " +
+                    "pero ${document.format.displayLabel} no requiere OCR.",
+            )
         }
 
-        else -> guardianVerdict to guardianWarning
+        // El guardián no ve los avisos del extractor (páginas ilegibles, capa de texto
+        // parcial, tablas no reconocidas): se suman para no perderlos en el veredicto.
+        else -> guardianVerdict to mergeWarnings(guardianWarning, document.warnings)
     }
+
+    /** Une el aviso del guardián con los del extractor, sin duplicar ni dejar vacíos. */
+    private fun mergeWarnings(
+        guardianWarning: String?,
+        extractionWarnings: List<String>,
+        extra: String? = null,
+    ): String? = (listOfNotNull(guardianWarning, extra) + extractionWarnings)
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .joinToString(" ")
+        .ifBlank { null }
 
     private fun failed(
         fileName: String,

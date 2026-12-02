@@ -175,6 +175,65 @@ class PreIngestionEngineTest {
         assertTrue(result.tocEntries.any { it.pageNumber == 12 })
     }
 
+    @Test
+    fun `extractor warnings survive into the verdict message`() = runBlocking {
+        val engine = PreIngestionEngine(
+            extractionEngine = DocumentExtractionEngine(
+                extractors = listOf(
+                    WarningReportingTextExtractor(
+                        warnings = listOf(
+                            "La página 3 no se pudo reconocer.",
+                            "La capa de texto es parcial: 2 de 5 páginas.",
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val result = engine.prepare(sourceOf("apunte.txt", "contenido suficiente para el guardián".toByteArray()))
+
+        assertTrue(result.isReadyForIngestion)
+        val message = result.warningMessage
+        assertNotNull(message)
+        assertTrue(message!!.contains("La página 3 no se pudo reconocer."))
+        assertTrue(message.contains("La capa de texto es parcial"))
+    }
+
+    @Test
+    fun `repeated warnings are not duplicated in the verdict message`() = runBlocking {
+        val engine = PreIngestionEngine(
+            extractionEngine = DocumentExtractionEngine(
+                extractors = listOf(
+                    WarningReportingTextExtractor(
+                        warnings = listOf("Aviso repetido.", "Aviso repetido.", "  "),
+                    ),
+                ),
+            ),
+        )
+
+        val result = engine.prepare(sourceOf("apunte.txt", "contenido suficiente para el guardián".toByteArray()))
+
+        val message = checkNotNull(result.warningMessage)
+        assertEquals(1, Regex("Aviso repetido\\.").findAll(message).count())
+    }
+
+    /** Extractor de TXT que declara avisos propios, para verificar que no se descarten. */
+    private class WarningReportingTextExtractor(
+        private val warnings: List<String>,
+    ) : AcademicDocumentExtractor {
+        override val formats: Set<AcademicDocumentFormat> = setOf(AcademicDocumentFormat.PLAIN_TEXT)
+
+        override suspend fun extract(source: DocumentSource, maxPages: Int): ExtractedContent {
+            val text = source.openStream().bufferedReader().use { it.readText() }
+            return ExtractedContent(
+                pages = listOf(RawDocumentPage(pageNumber = 1, text = text)),
+                totalPages = 1,
+                mode = ExtractionMode.NATIVE_TEXT,
+                warnings = warnings,
+            )
+        }
+    }
+
     private fun sourceOf(name: String, bytes: ByteArray): DocumentSource =
         DocumentSource(fileName = name, sizeBytes = bytes.size.toLong()) {
             ByteArrayInputStream(bytes)

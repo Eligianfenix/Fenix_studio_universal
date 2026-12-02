@@ -29,12 +29,16 @@ import kotlinx.coroutines.launch
  */
 class OnboardingAuthViewModel(
     initialStoredTycVersion: String? = null,
+    initialAcceptedTimestampEpochMs: Long? = null,
+    private val persistTycAcceptance: (version: String?, timestampEpochMs: Long?) -> Unit = { _, _ -> },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
         OnboardingAuthState(
             hasScrolledToBottomOfTyc = initialStoredTycVersion == OnboardingAuthState.CURRENT_TYC_VERSION,
             acceptedTycVersion = initialStoredTycVersion,
+            acceptedTimestampEpochMs = initialAcceptedTimestampEpochMs
+                ?.takeIf { initialStoredTycVersion == OnboardingAuthState.CURRENT_TYC_VERSION },
             deontologicalNoticeAccepted = initialStoredTycVersion == OnboardingAuthState.CURRENT_TYC_VERSION,
         ),
     )
@@ -48,6 +52,7 @@ class OnboardingAuthViewModel(
         checked: Boolean,
         nowEpochMs: Long = System.currentTimeMillis(),
     ) {
+        val before = _uiState.value
         _uiState.update { current ->
             if (!current.hasScrolledToBottomOfTyc && checked) {
                 current
@@ -58,6 +63,11 @@ class OnboardingAuthViewModel(
                     deontologicalNoticeAccepted = checked,
                 )
             }
+        }
+        // Solo se persiste si la aceptación realmente cambió (no cuando el toque se ignoró).
+        val after = _uiState.value
+        if (after.acceptedTycVersion != before.acceptedTycVersion) {
+            persistTycAcceptance(after.acceptedTycVersion, after.acceptedTimestampEpochMs)
         }
     }
 
