@@ -70,6 +70,12 @@ fun SettingsScreen(
     onChangeRate: (Float) -> Unit = {},
     onSelectVoice: (String) -> Unit = {},
     onTestVoiceSample: () -> Unit = {},
+    // La edición creadora trae el motor neuronal offline; la de estudiante usa el TTS
+    // del sistema. El texto debe decir la verdad en cada APK.
+    voiceEngineTitle: String = "P-03f · Narrador Neuronal IA Offline (TTS)",
+    voiceEngineDescription: String =
+        "Motor de voz neuronal 100% nativo e integrado en el dispositivo a Costo \$0 " +
+            "(sin cuentas, sin internet ni claves API).",
     azureApiKey: String = "",
     azureRegion: String = "eastus",
     onSaveAzureKey: (String, String) -> Unit = { _, _ -> },
@@ -222,12 +228,12 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = "P-03f · Narrador Neuronal IA Offline (TTS)",
+                text = voiceEngineTitle,
                 style = typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.onSurface,
             )
             Text(
-                text = "Motor de voz neuronal 100% nativo e integrado en el dispositivo a Costo $0 (sin cuentas, sin internet ni claves API).",
+                text = voiceEngineDescription,
                 style = typography.bodySmall,
                 color = colors.onSurfaceVariant,
             )

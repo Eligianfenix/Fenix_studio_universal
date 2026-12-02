@@ -65,6 +65,7 @@ import com.fenix.studio.edition.rememberCreatorSessionHandle
 import com.fenix.studio.edition.rememberTtsEngine
 import com.fenix.studio.feature.auth.OnboardingAuthScreen
 import com.fenix.studio.feature.auth.OnboardingAuthViewModel
+import com.fenix.studio.feature.auth.OnboardingGate
 import com.fenix.studio.feature.auth.OnboardingPreferences
 import com.fenix.studio.feature.classrooms.ClassroomDetailScreen
 import com.fenix.studio.feature.classrooms.ClassroomListScreen
@@ -113,7 +114,7 @@ object FenixDestinations {
 @Composable
 fun FenixRootNavHost(
     navController: NavHostController = rememberNavController(),
-    startDestination: String = FenixDestinations.P01_ONBOARDING,
+    startDestination: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -122,6 +123,17 @@ fun FenixRootNavHost(
 
     // ViewModels de funcionalidades
     val onboardingPreferences = remember(context) { OnboardingPreferences(context.applicationContext) }
+
+    // El TyC se acepta una vez por versión (RN-16). Si la aceptación guardada
+    // corresponde a la versión vigente, la app abre directamente en el inicio;
+    // si el contrato sube de versión, vuelve a pedir lectura y aceptación.
+    val resolvedStartDestination = startDestination ?: remember(onboardingPreferences) {
+        if (OnboardingGate.isOnboardingRequired(onboardingPreferences.storedTycVersion())) {
+            FenixDestinations.P01_ONBOARDING
+        } else {
+            FenixDestinations.P02_HOME_CHAT
+        }
+    }
     val authViewModel: OnboardingAuthViewModel = viewModel {
         OnboardingAuthViewModel(
             initialStoredTycVersion = onboardingPreferences.storedTycVersion(),
@@ -240,7 +252,7 @@ fun FenixRootNavHost(
         ) {
         NavHost(
             navController = navController,
-            startDestination = startDestination,
+            startDestination = resolvedStartDestination,
             modifier = Modifier.fillMaxSize(),
         ) {
             // P-01 Onboarding & TyC
@@ -417,6 +429,18 @@ fun FenixRootNavHost(
                     },
                     onToggleAnonymousTelemetryConsent = settingsViewModel::onToggleAnonymousTelemetryConsent,
                     onOpenByokVault = { navController.navigate(FenixDestinations.P04_BYOK_VAULT) },
+                    voiceEngineTitle = if (EditionConfig.IS_CREATOR) {
+                        "P-03f · Narrador Neuronal IA Offline (TTS)"
+                    } else {
+                        "P-03f · Narración por Voz del Sistema (TTS)"
+                    },
+                    voiceEngineDescription = if (EditionConfig.IS_CREATOR) {
+                        "Motor de voz neuronal 100% nativo e integrado en el dispositivo a " +
+                            "Costo \$0 (sin cuentas, sin internet ni claves API)."
+                    } else {
+                        "Usa el motor de voz del sistema Android. La velocidad se ajusta acá " +
+                            "y la voz depende de las voces instaladas en el equipo."
+                    },
                     currentPitch = ttsState.pitch,
                     currentRate = ttsState.speechRate,
                     selectedVoiceId = ttsState.selectedNarratorVoice.id,
