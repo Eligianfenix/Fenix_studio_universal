@@ -12,6 +12,7 @@ package com.fenix.studio.feature.processor
 
 import androidx.compose.runtime.Immutable
 import com.fenix.studio.core.database.model.MaterialRoleType
+import com.fenix.studio.core.document.ingestion.CatedraMappingOverrides
 import com.fenix.studio.core.document.ingestion.CatedraProposalBundle
 import com.fenix.studio.core.document.ingestion.MatchedDocumentAssignment
 
@@ -62,6 +63,8 @@ data class CatedraDocumentUi(
     val totalPages: Int,
     val score: Double,
     val isSuggestion: Boolean,
+    /** `true` si la ubicación actual la decidió la persona usuaria en `P-05b`. */
+    val isManual: Boolean,
     val roleLabel: String,
 ) {
     val scorePercent: Int
@@ -124,6 +127,7 @@ private fun MatchedDocumentAssignment.toDocumentUi(): CatedraDocumentUi = Catedr
     totalPages = totalPages,
     score = combinedConfidenceScore,
     isSuggestion = isSuggestion,
+    isManual = matchJustification == CatedraMappingOverrides.MANUAL_JUSTIFICATION,
     roleLabel = assignedMaterialType.displayLabel(),
 )
 

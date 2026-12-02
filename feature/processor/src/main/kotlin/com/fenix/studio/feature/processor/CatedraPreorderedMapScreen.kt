@@ -23,10 +23,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +59,8 @@ fun CatedraPreorderedMapScreen(
     persistState: PersistState,
     onConfirmSave: () -> Unit,
     onBack: () -> Unit,
+    onMoveDocument: (sha256Hash: String, unitNumber: Int?, pointCode: String?) -> Unit,
+    onUnassignDocument: (sha256Hash: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = FenixTheme.colors
@@ -84,6 +92,7 @@ fun CatedraPreorderedMapScreen(
 
     val ui = buildCatedraPreorderedMapUi(bundle)
     val isSaving = persistState is PersistState.Saving
+    var documentToMove by remember { mutableStateOf<CatedraDocumentUi?>(null) }
 
     LazyColumn(
         modifier = modifier
@@ -166,7 +175,13 @@ fun CatedraPreorderedMapScreen(
                             )
                         }
                         point.documents.forEach { document ->
-                            DocumentRow(document, if (document.isSuggestion) colors.cooldownAccent else colors.primary)
+                            DocumentRow(
+                                document = document,
+                                accentColor = if (document.isSuggestion) colors.cooldownAccent else colors.primary,
+                                onMove = { documentToMove = document },
+                                onUnassign = { onUnassignDocument(document.sha256Hash) },
+                                enabled = !isSaving,
+                            )
                         }
                     }
                 }
@@ -186,7 +201,13 @@ fun CatedraPreorderedMapScreen(
                             color = colors.onSurface,
                         )
                         unit.unitLevelDocuments.forEach { document ->
-                            DocumentRow(document, if (document.isSuggestion) colors.cooldownAccent else colors.primary)
+                            DocumentRow(
+                                document = document,
+                                accentColor = if (document.isSuggestion) colors.cooldownAccent else colors.primary,
+                                onMove = { documentToMove = document },
+                                onUnassign = { onUnassignDocument(document.sha256Hash) },
+                                enabled = !isSaving,
+                            )
                         }
                     }
                 }
@@ -210,7 +231,12 @@ fun CatedraPreorderedMapScreen(
                         color = colors.onSurface,
                     )
                     ui.globalDocuments.forEach { document ->
-                        DocumentRow(document, if (document.isSuggestion) colors.cooldownAccent else colors.onSurfaceVariant)
+                        DocumentRow(
+                            document = document,
+                            accentColor = if (document.isSuggestion) colors.cooldownAccent else colors.onSurfaceVariant,
+                            onMove = { documentToMove = document },
+                            enabled = !isSaving,
+                        )
                     }
                 }
             }
@@ -268,10 +294,120 @@ fun CatedraPreorderedMapScreen(
             }
         }
     }
+
+    documentToMove?.let { document ->
+        PlacementDialog(
+            document = document,
+            units = ui.units,
+            onDismiss = { documentToMove = null },
+            onSelect = { unitNumber, pointCode ->
+                onMoveDocument(document.sha256Hash, unitNumber, pointCode)
+                documentToMove = null
+            },
+            onUnassign = {
+                onUnassignDocument(document.sha256Hash)
+                documentToMove = null
+            },
+        )
+    }
+}
+
+/**
+ * Diálogo de reasignación manual: elige punto oficial, nivel de unidad o deja el documento
+ * como global. Todos los destinos se ofrecen con texto (unidad + código + título), no solo
+ * con color, y la acción de quitar es explícita.
+ */
+@Composable
+private fun PlacementDialog(
+    document: CatedraDocumentUi,
+    units: List<CatedraUnitUi>,
+    onDismiss: () -> Unit,
+    onSelect: (unitNumber: Int?, pointCode: String?) -> Unit,
+    onUnassign: () -> Unit,
+) {
+    val colors = FenixTheme.colors
+    val typography = MaterialTheme.typography
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Mover documento",
+                style = typography.titleMedium,
+                color = colors.onSurface,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = document.title,
+                    style = typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.onSurface,
+                )
+                Text(
+                    text = "Elegí el destino. El cambio se aplica al guardar.",
+                    style = typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    items(items = units, key = { it.unitNumber }) { unit ->
+                        Text(
+                            text = "Unidad ${unit.unitNumber}: ${unit.unitTitle}",
+                            style = typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = colors.onSurface,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                        unit.points.forEach { point ->
+                            TextButton(
+                                onClick = { onSelect(unit.unitNumber, point.pointCode) },
+                                modifier = Modifier.fenixMinTouchTarget(),
+                            ) {
+                                Text(
+                                    text = "${point.pointCode} · ${point.pointTitle}",
+                                    style = typography.bodySmall,
+                                    color = colors.primary,
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = { onSelect(unit.unitNumber, null) },
+                            modifier = Modifier.fenixMinTouchTarget(),
+                        ) {
+                            Text(
+                                text = "Solo a la unidad ${unit.unitNumber}",
+                                style = typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onUnassign, modifier = Modifier.fenixMinTouchTarget()) {
+                Text(text = "Quitar del punto", color = colors.cooldownAccent)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.fenixMinTouchTarget()) {
+                Text(text = "Cancelar", color = colors.onSurfaceVariant)
+            }
+        },
+        containerColor = colors.surface,
+    )
 }
 
 @Composable
-private fun DocumentRow(document: CatedraDocumentUi, accentColor: Color) {
+private fun DocumentRow(
+    document: CatedraDocumentUi,
+    accentColor: Color,
+    onMove: (() -> Unit)? = null,
+    onUnassign: (() -> Unit)? = null,
+    enabled: Boolean = true,
+) {
     val colors = FenixTheme.colors
     val typography = MaterialTheme.typography
 
@@ -287,7 +423,13 @@ private fun DocumentRow(document: CatedraDocumentUi, accentColor: Color) {
                 color = colors.onSurface,
                 modifier = Modifier.weight(1f),
             )
-            if (document.isSuggestion) {
+            if (document.isManual) {
+                Text(
+                    text = "Ajuste manual",
+                    style = typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = colors.primary,
+                )
+            } else if (document.isSuggestion) {
                 Text(
                     text = "Sugerencia",
                     style = typography.labelMedium.copy(fontWeight = FontWeight.Bold),
@@ -305,6 +447,24 @@ private fun DocumentRow(document: CatedraDocumentUi, accentColor: Color) {
             style = typography.bodySmall,
             color = colors.onSurfaceVariant,
         )
+        if (onMove != null || onUnassign != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                onMove?.let { move ->
+                    TextButton(onClick = move, enabled = enabled, modifier = Modifier.fenixMinTouchTarget()) {
+                        Text(text = "Mover", style = typography.labelMedium, color = colors.primary)
+                    }
+                }
+                onUnassign?.let { unassign ->
+                    TextButton(onClick = unassign, enabled = enabled, modifier = Modifier.fenixMinTouchTarget()) {
+                        Text(
+                            text = "Quitar del punto",
+                            style = typography.labelMedium,
+                            color = colors.cooldownAccent,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

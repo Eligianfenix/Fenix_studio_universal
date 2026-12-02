@@ -153,6 +153,78 @@ class PreIngestionViewModelPersistTest {
         }
     }
 
+    @Test
+    fun `manual reassignment is visible and reaches the persisted request`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            var captured: CatedraPersistenceRequest? = null
+            val vm = persistVm(dispatcher = StandardTestDispatcher(testScheduler)) { request ->
+                captured = request
+                Result.success(summaryOf(request))
+            }
+            vm.scan(
+                listOf(
+                    PickedDocument(uri = "file:///programa.txt", fileName = "programa.txt"),
+                    PickedDocument(uri = "file:///anexo.txt", fileName = "anexo.txt"),
+                ),
+            )
+            vm.buildProposal("Materia", ClassroomModality.CATEDRA_PROGRAMA, 2026, null)
+            advanceUntilIdle()
+
+            val bundle = checkNotNull(vm.proposalView.value)
+            val documentHash = bundle.materials
+                .first { it.document.sha256Hex != bundle.programSha256 }
+                .document
+                .sha256Hex
+            assertTrue(vm.proposalView.value!!.proposal.assignmentsByPointCode.isEmpty())
+
+            vm.moveDocument(documentHash, unitNumber = 1, pointCode = "1.1")
+            advanceUntilIdle()
+
+            val moved = checkNotNull(vm.proposalView.value)
+            val atPoint = moved.proposal.assignmentsByPointCode.getValue("1.1").single()
+            assertEquals(documentHash, atPoint.sha256Hash)
+            assertTrue(atPoint.matchJustification.contains("manual"))
+            assertEquals(1, vm.mappingOverrides.value.size)
+
+            vm.confirmProposal()
+            advanceUntilIdle()
+
+            assertTrue(vm.persistState.value is PersistState.Saved)
+            val request = checkNotNull(captured)
+            assertEquals(
+                documentHash,
+                request.proposal.assignmentsByPointCode.getValue("1.1").single().sha256Hash,
+            )
+            assertTrue(
+                request.materials.all { it.assignment == null },
+                "el caso de uso resuelve por hash contra la propuesta ya reasignada",
+            )
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `the rector program cannot be reassigned`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val vm = persistVm(dispatcher = StandardTestDispatcher(testScheduler)) { Result.success(summaryOf(it)) }
+            vm.scan(listOf(PickedDocument(uri = "file:///programa.txt", fileName = "programa.txt")))
+            vm.buildProposal("Materia", ClassroomModality.CATEDRA_PROGRAMA, 2026, null)
+            advanceUntilIdle()
+
+            val rectorHash = checkNotNull(vm.proposalView.value).programSha256
+            vm.moveDocument(rectorHash, unitNumber = 1, pointCode = "1.1")
+            advanceUntilIdle()
+
+            assertTrue(vm.mappingOverrides.value.isEmpty())
+            assertTrue(vm.proposalView.value!!.proposal.assignmentsByPointCode.isEmpty())
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     private fun summaryOf(request: CatedraPersistenceRequest): CatedraPersistenceSummary =
         CatedraPersistenceSummary(
             catedraId = request.catedraId,
@@ -168,7 +240,12 @@ class PreIngestionViewModelPersistTest {
         persist: suspend (CatedraPersistenceRequest) -> Result<CatedraPersistenceSummary>,
     ): PreIngestionViewModel = PreIngestionViewModel(
         engine = PreIngestionEngine(extractionEngine = DocumentExtractionEngine()),
-        opener = FakeDocumentOpener(mapOf("file:///programa.txt" to programText().toByteArray())),
+        opener = FakeDocumentOpener(
+            mapOf(
+                "file:///programa.txt" to programText().toByteArray(),
+                "file:///anexo.txt" to annexText().toByteArray(),
+            ),
+        ),
         proposalBuilder = CatedraProposalBuilder(
             parseSyllabus = { _, classroomId ->
                 ParsedSyllabusResult(
@@ -197,6 +274,14 @@ class PreIngestionViewModelPersistTest {
         persistCatedra = persist,
         buildDispatcher = dispatcher,
     )
+
+    private fun annexText(): String = buildString {
+        repeat(30) { index ->
+            append("Anexo ")
+            append(index + 1)
+            append(": material complementario de lectura con densidad suficiente para la pre-ingesta.\n")
+        }
+    }
 
     private fun programText(): String = buildString {
         repeat(30) { index ->

@@ -91,15 +91,19 @@ fun NavGraphBuilder.creatorRoutes(
     // P-05b Revisión de la cátedra (HITL) y confirmación de persistencia
     composable(FenixDestinations.P05B_CURRICULAR_MATRIX) {
         val persistState by preIngestionViewModel.persistState.collectAsState()
+        // `proposalView` incluye las reasignaciones manuales: es lo que se muestra y se guarda.
+        val bundle by preIngestionViewModel.proposalView.collectAsState()
 
         // P-06 sigue siendo una maqueta (`ProcessingMonitorScreen` opera sobre `matrixItems`).
         // Por eso NO navegamos tras `Saved`: mostramos el banner de confirmación en esta
-        // pantalla y dejamos la cola de procesamiento para P0-7b3.
+        // pantalla y dejamos la cola de procesamiento para P-06 real.
         CatedraPreorderedMapScreen(
-            bundle = preIngestionViewModel.pendingProposal,
+            bundle = bundle,
             persistState = persistState,
             onConfirmSave = preIngestionViewModel::confirmProposal,
             onBack = { navController.popBackStack() },
+            onMoveDocument = preIngestionViewModel::moveDocument,
+            onUnassignDocument = preIngestionViewModel::unassignDocument,
         )
     }
 

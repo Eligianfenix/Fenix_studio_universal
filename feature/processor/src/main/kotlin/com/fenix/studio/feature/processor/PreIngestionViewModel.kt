@@ -19,13 +19,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fenix.studio.core.database.FenixDatabaseProvider
 import com.fenix.studio.core.database.model.ClassroomModality
+import com.fenix.studio.core.database.model.MaterialRoleType
 import com.fenix.studio.core.document.guardian.DocumentIngestionVerdict
 import com.fenix.studio.core.document.ingestion.AcademicDocumentFormat
+import com.fenix.studio.core.document.ingestion.CatedraMappingOverrides
 import com.fenix.studio.core.document.ingestion.CatedraMaterialDocument
 import com.fenix.studio.core.document.ingestion.CatedraProposalBuilder
 import com.fenix.studio.core.document.ingestion.CatedraProposalBundle
 import com.fenix.studio.core.document.ingestion.DocumentExtractionEngine
 import com.fenix.studio.core.document.ingestion.DocumentSource
+import com.fenix.studio.core.document.ingestion.ManualPlacement
 import com.fenix.studio.core.document.ingestion.MlKitLocalOcrEngine
 import com.fenix.studio.core.document.ingestion.PreIngestionEngine
 import com.fenix.studio.core.document.ingestion.PreIngestionOutcome
@@ -172,6 +175,17 @@ class PreIngestionViewModel(
     private val _persistState = MutableStateFlow<PersistState>(PersistState.Idle)
     val persistState: StateFlow<PersistState> = _persistState.asStateFlow()
 
+    /** Reasignaciones manuales de `P-05b`, por hash del documento. */
+    private val _mappingOverrides = MutableStateFlow<Map<String, ManualPlacement>>(emptyMap())
+    val mappingOverrides: StateFlow<Map<String, ManualPlacement>> = _mappingOverrides.asStateFlow()
+
+    /**
+     * Propuesta tal como se muestra y se guarda: la del motor con las reasignaciones
+     * manuales ya aplicadas. Es `StateFlow` para que la pantalla se recomponga al mover.
+     */
+    private val _proposalView = MutableStateFlow<CatedraProposalBundle?>(null)
+    val proposalView: StateFlow<CatedraProposalBundle?> = _proposalView.asStateFlow()
+
     /** Job de la construcción de propuesta en curso, para poder cancelarla. */
     private var proposalJob: Job? = null
 
@@ -298,7 +312,31 @@ class PreIngestionViewModel(
 
     /** Propuesta lista, si ya se construyó. Sobrevive al consumo del estado `Ready`. */
     val pendingProposal: CatedraProposalBundle?
-        get() = builtBundle
+        get() = _proposalView.value
+
+    /**
+     * Mueve un documento a un punto oficial (`unitNumber` + `pointCode`), a nivel de
+     * unidad (`pointCode == null`) o a globales/huérfanos (`ambos null`).
+     *
+     * El programa rector no se mueve: es la referencia del mapeo. La decisión se refleja
+     * de inmediato en [proposalView] y es la que se persiste al confirmar.
+     */
+    fun moveDocument(sha256Hash: String, unitNumber: Int?, pointCode: String?) {
+        val bundle = builtBundle ?: return
+        val rectorHash = bundle.proposal.globalOrUnassignedDocuments
+            .firstOrNull { it.assignedMaterialType == MaterialRoleType.SYLLABUS_RECTOR }
+            ?.sha256Hash
+        if (sha256Hash == rectorHash) return
+
+        _mappingOverrides.update { current ->
+            current + (sha256Hash to ManualPlacement(sha256Hash, unitNumber, pointCode))
+        }
+        _proposalView.value = CatedraMappingOverrides.apply(bundle, _mappingOverrides.value)
+        _persistState.value = PersistState.Idle
+    }
+
+    /** Saca un documento de su punto y lo deja como global/huérfano. */
+    fun unassignDocument(sha256Hash: String) = moveDocument(sha256Hash, null, null)
 
     /** Mensaje del último error al construir la propuesta, si lo hubo. */
     val proposalError: String?
@@ -332,11 +370,14 @@ class PreIngestionViewModel(
 
         if (ready.isEmpty()) {
             builtBundle = null
+            _proposalView.value = null
             _proposalBuild.value = ProposalBuildState.Error("No hay documentos listos para construir la propuesta.")
             return
         }
 
         builtBundle = null
+        _proposalView.value = null
+        _mappingOverrides.value = emptyMap()
         pendingModality = modality
         pendingProgramaYear = programaYear
         pendingInstruccionesPrompt = instruccionesPrompt
@@ -361,6 +402,7 @@ class PreIngestionViewModel(
             _proposalBuild.value = result.fold(
                 onSuccess = {
                     builtBundle = it
+                    _proposalView.value = it
                     ProposalBuildState.Ready(it)
                 },
                 onFailure = { error -> ProposalBuildState.Error(error.message ?: "No se pudo construir la propuesta.") },
@@ -379,6 +421,8 @@ class PreIngestionViewModel(
     private fun invalidateProposal() {
         cancelProposalJob()
         builtBundle = null
+        _proposalView.value = null
+        _mappingOverrides.value = emptyMap()
         _proposalBuild.value = ProposalBuildState.Idle
     }
 
