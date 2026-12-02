@@ -73,3 +73,6 @@ Thumbs.db
 *.apk
 *.aab
 incidente_moto_e14/
+
+# Caché generada por el compilador de Kotlin
+.kotlin/
