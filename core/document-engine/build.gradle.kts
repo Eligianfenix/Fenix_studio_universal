@@ -57,6 +57,7 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
 
     implementation(libs.hilt.android)
+    implementation(libs.javax.inject)
     ksp(libs.hilt.compiler)
 
     testImplementation(platform(libs.junit.bom))

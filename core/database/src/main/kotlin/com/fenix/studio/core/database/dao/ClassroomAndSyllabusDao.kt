@@ -13,6 +13,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.fenix.studio.core.database.entity.ClassroomEntity
 import com.fenix.studio.core.database.entity.MaterialDocumentEntity
 import com.fenix.studio.core.database.entity.PointMaterialCrossRef
@@ -71,4 +72,27 @@ interface ClassroomAndSyllabusDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertUnitMaterialCrossRefs(crossRefs: List<UnitMaterialCrossRef>)
+
+    /**
+     * Persistencia atómica e idempotente de una cátedra completa (DT-CRIT-01, P0-7a).
+     *
+     * Vuelca aula, unidades, puntos (incluidos subpuntos sintéticos) y materiales dentro de
+     * **una sola transacción** de SQLite: si cualquiera de los `@Insert(REPLACE)` falla, nada
+     * queda persistido a medias. La idempotencia descansa en las claves primarias estables
+     * (`unit_id`, `point_id`, `material_id`, `point_id + material_id`) junto al `REPLACE`.
+     */
+    @Transaction
+    suspend fun upsertCatedraAtomically(
+        classroom: ClassroomEntity,
+        units: List<SyllabusUnitEntity>,
+        points: List<SyllabusPointEntity>,
+        materials: List<MaterialDocumentEntity>,
+        pointCrossRefs: List<PointMaterialCrossRef>,
+    ) {
+        upsertClassroom(classroom)
+        upsertUnits(units)
+        upsertPoints(points)
+        materials.forEach { upsertMaterial(it) }
+        upsertPointMaterialCrossRefs(pointCrossRefs)
+    }
 }
