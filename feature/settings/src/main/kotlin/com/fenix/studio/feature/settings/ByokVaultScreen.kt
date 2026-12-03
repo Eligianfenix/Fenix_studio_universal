@@ -34,17 +34,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.fenix.studio.core.designsystem.modifiers.fenixMinTouchTarget
 import com.fenix.studio.core.designsystem.theme.FenixTheme
 import com.fenix.studio.core.network.catalog.ProviderProbeStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 
 /**
  * Pantalla `P-04`: catálogo de proveedores y bóveda BYOK real.
@@ -61,6 +70,8 @@ fun ByokVaultScreen(
     onProbe: (providerId: String, slotIndex: Int) -> Unit,
     onDiscoverModelsClick: () -> Unit,
     modifier: Modifier = Modifier,
+    showKeyPackageImport: Boolean = false,
+    onImportKeyPackage: (String) -> Unit = {},
 ) {
     val colors = FenixTheme.colors
     val typography = MaterialTheme.typography
@@ -89,6 +100,13 @@ fun ByokVaultScreen(
             style = typography.bodySmall,
             color = colors.onSurfaceVariant,
         )
+
+        if (showKeyPackageImport) {
+            KeyPackageImportCard(
+                summary = state.keyPackageImport,
+                onImportKeyPackage = onImportKeyPackage,
+            )
+        }
 
         ProviderSectionTitle("Sin clave · listo para usar", colors.onSurface)
         state.providerCards.filter { it.isKeyless }.forEach { card ->
@@ -161,7 +179,7 @@ fun ByokVaultScreen(
                     )
                     if (!card.endpointVerified) {
                         Text(
-                            text = "URL reportada por la comunidad: si falla, corregila en una versión futura desde Proveedor propio.",
+                            text = "Endpoint sin verificar: probá la conexión antes de usarlo.",
                             style = typography.bodySmall,
                             color = colors.cooldownAccent,
                         )
@@ -187,6 +205,16 @@ fun ByokVaultScreen(
                                 )
                             }
                         }
+                    }
+
+                    if (card.slotLabels.isNotEmpty()) {
+                        Text(
+                            text = card.slotLabels.entries
+                                .sortedBy { it.key }
+                                .joinToString(" · ") { (index, label) -> "${index + 1}: $label" },
+                            style = typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
                     }
 
                     OutlinedTextField(
@@ -236,7 +264,8 @@ fun ByokVaultScreen(
                         ?.takeIf { it.providerId == card.providerId }
                         ?.let { probe ->
                             Text(
-                                text = probe.message,
+                                text = listOfNotNull(probe.slotLabel, probe.message)
+                                    .joinToString(" · "),
                                 style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = probeColor(probe.status),
                             )
@@ -365,4 +394,127 @@ private fun probeColor(status: ProviderProbeStatus): androidx.compose.ui.graphic
         -> colors.onSurfaceVariant
         else -> colors.error
     }
+}
+
+/**
+ * Importación de un paquete `.json` con varias claves BYOK de una sola vez.
+ *
+ * Solo se muestra en la edición `creator`: el cliente de estudiante no trae motor,
+ * así que no necesita cargar claves.
+ */
+@Composable
+private fun KeyPackageImportCard(
+    summary: ByokImportUiModel?,
+    onImportKeyPackage: (String) -> Unit,
+) {
+    val colors = FenixTheme.colors
+    val typography = MaterialTheme.typography
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var readError by remember { mutableStateOf<String?>(null) }
+
+    val picker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            readError = null
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        readAtMost(input, MAX_KEY_PACKAGE_BYTES)
+                    }
+                }.getOrNull()
+            }
+            if (text.isNullOrBlank()) {
+                readError = "No se pudo leer el archivo elegido."
+            } else {
+                onImportKeyPackage(text)
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.surface)
+            .border(colors.borderStrokeWidth, colors.primary, RoundedCornerShape(10.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "Paquete de claves (varias cuentas)",
+            style = typography.titleSmall,
+            color = colors.onSurface,
+        )
+        Text(
+            text = "Elegí un archivo .json y se cargan todas las claves juntas, cifradas y " +
+                "etiquetadas por cuenta. Acepta el formato simple {\"gemini\": \"...\"} y el paquete v2 " +
+                "con varias cuentas y proveedores propios.",
+            style = typography.bodySmall,
+            color = colors.onSurfaceVariant,
+        )
+        OutlinedButton(
+            onClick = {
+                picker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
+            },
+            modifier = Modifier.fenixMinTouchTarget(),
+        ) {
+            Text("Importar paquete (.json)")
+        }
+
+        readError?.let { message ->
+            Text(text = message, style = typography.bodySmall, color = colors.error)
+        }
+
+        summary?.let { result ->
+            val changes = buildList {
+                if (result.imported > 0) add("${result.imported} importadas")
+                if (result.updated > 0) add("${result.updated} actualizadas")
+                if (result.unchanged > 0) add("${result.unchanged} sin cambios")
+                if (result.customProvidersCreated > 0) add("${result.customProvidersCreated} proveedores nuevos")
+                if (result.customProvidersUpdated > 0) add("${result.customProvidersUpdated} proveedores actualizados")
+            }
+            val summaryText = result.error
+                ?: if (changes.isEmpty()) "Sin cambios." else changes.joinToString(" · ")
+            Text(
+                text = summaryText,
+                style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = when {
+                    result.error != null -> colors.error
+                    result.hasChanges -> colors.primary
+                    else -> colors.onSurfaceVariant
+                },
+            )
+            result.notices.forEach { notice ->
+                Text(
+                    text = "Aviso: $notice",
+                    style = typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            result.rejected.forEach { reason ->
+                Text(
+                    text = "Rechazada: $reason",
+                    style = typography.bodySmall,
+                    color = colors.error,
+                )
+            }
+        }
+    }
+}
+
+private const val MAX_KEY_PACKAGE_BYTES = 256 * 1024
+
+/** Lee como máximo [maxBytes] para no cargar un archivo enorme en memoria. */
+private fun readAtMost(input: InputStream, maxBytes: Int): String {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(8 * 1024)
+    while (output.size() < maxBytes) {
+        val read = input.read(buffer, 0, minOf(buffer.size, maxBytes - output.size()))
+        if (read <= 0) break
+        output.write(buffer, 0, read)
+    }
+    return output.toString(Charsets.UTF_8.name())
 }

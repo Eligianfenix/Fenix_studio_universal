@@ -132,7 +132,11 @@ class ByokTeacherChatEngineTest {
 
         val outcome = runBlocking { engine.sendChatToFenixTeacherResult("pregunta", "sistema") }
 
-        assertEquals(TeacherChatOutcome.Failure(TeacherChatFailureKind.RATE_LIMITED, "429"), outcome)
+        val failure = outcome as TeacherChatOutcome.Failure
+        assertEquals(TeacherChatFailureKind.RATE_LIMITED, failure.kind)
+        // El detalle lleva el proveedor delante para saber qué ruta falló.
+        assertTrue(failure.detail.contains("429"))
+        assertTrue(failure.detail.contains("Groq", ignoreCase = true))
     }
 
     @Test

@@ -35,7 +35,8 @@ class ByokTeacherChatEngine(
     private val vault: FenixKeystoreVault?,
     private val transport: ChatCompletionTransport = JsonChatCompletionTransport(),
     private val keylessFallback: TeacherChatEngine? = FenixTeacherKeylessService(),
-    private val providers: List<AiProviderSpec> = AiProviderCatalog.byokProviders(),
+    /** `null` = resolver el catálogo en cada llamada, para ver proveedores importados en vivo. */
+    private val providers: List<AiProviderSpec>? = null,
 ) : TeacherChatEngine {
 
     override var lastRespondingProviderLabel: String? = null
@@ -67,7 +68,11 @@ class ByokTeacherChatEngine(
                     return@withContext TeacherChatOutcome.Success(result.text.trim())
                 }
                 is ChatCompletionResult.Failure -> {
-                    lastFailure = TeacherChatOutcome.Failure(result.kind, result.detail)
+                    // Incluir la etiqueta de la ranura (correo) para saber qué cuenta falló.
+                    lastFailure = TeacherChatOutcome.Failure(
+                        kind = result.kind,
+                        detail = "${route.label}: ${result.detail}",
+                    )
                 }
             }
         }
@@ -100,7 +105,7 @@ class ByokTeacherChatEngine(
     fun buildRoutes(startEndpointIndex: Int = 0): List<ByokRoute> {
         val vault = this.vault ?: return emptyList()
 
-        val routes = providers
+        val routes = (providers ?: AiProviderCatalog.byokProviders())
             .sortedBy { it.ring.order }
             .flatMap { spec ->
                 val modelId = spec.defaultModelId?.takeIf { it.isNotBlank() } ?: return@flatMap emptyList()
@@ -122,7 +127,7 @@ class ByokTeacherChatEngine(
                             slotIndex = slot.slotIndex,
                             apiKey = key,
                             modelId = modelId,
-                            label = spec.displayName,
+                            label = spec.displayName + (slot.label?.let { " · $it" } ?: ""),
                         )
                     }
                 }

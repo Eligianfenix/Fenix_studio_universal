@@ -32,6 +32,8 @@ data class EncryptedApiKeySlot(
     val initializationVectorBase64: String,
     val ciphertextBase64: String,
     val updatedAtEpochMs: Long,
+    /** Cuenta o correo al que pertenece la clave. No es secreto: sirve para saber cuál falló. */
+    val label: String? = null,
 ) {
     override fun toString(): String =
         "EncryptedApiKeySlot(providerId=$providerId, slotIndex=$slotIndex, redacted=***)"
@@ -137,10 +139,16 @@ class FenixKeystoreVault(
         providerId: String,
         slotIndex: Int,
         plaintextApiKey: String,
+        label: String? = null,
         nowEpochMs: Long = System.currentTimeMillis(),
     ): EncryptedApiKeySlot {
         validateProviderAndSlot(providerId, slotIndex)
         require(plaintextApiKey.isNotBlank()) { "La API Key no puede estar vacía." }
+
+        // Si no se indica etiqueta, conservar la de la ranura existente: reemplazar una
+        // clave vencida no debe perder el correo asociado.
+        val cleanLabel = label?.trim()?.takeIf { it.isNotEmpty() }?.take(MAX_LABEL_LENGTH)
+            ?: slotStorage[storageKey(providerId, slotIndex)]?.label
 
         val secretKey = masterKeyProvider.getOrCreateAes256Key(KEY_ALIAS_BYOK_AES)
         val cipher = Cipher.getInstance(TRANSFORMATION_AES_GCM)
@@ -163,6 +171,7 @@ class FenixKeystoreVault(
             initializationVectorBase64 = Base64.getEncoder().encodeToString(effectiveIv),
             ciphertextBase64 = Base64.getEncoder().encodeToString(ciphertext),
             updatedAtEpochMs = nowEpochMs,
+            label = cleanLabel,
         )
         slotStorage[storageKey(providerId, slotIndex)] = encryptedSlot
         slotStore.upsert(encryptedSlot)
@@ -258,6 +267,7 @@ class FenixKeystoreVault(
         const val MAX_SLOTS_PER_PROVIDER: Int = 6
         private const val TRANSFORMATION_AES_GCM = "AES/GCM/NoPadding"
         private const val GCM_TAG_LENGTH_BITS = 128
+        private const val MAX_LABEL_LENGTH = 120
         private const val KEY_ALIAS_BYOK_AES = "fenix_studio_byok_aes256_master"
         private const val KEY_ALIAS_QUOTA_HMAC = "fenix_studio_quota_hmac_sha256"
     }

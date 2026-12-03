@@ -479,6 +479,8 @@ fun FenixRootNavHost(
                         settingsViewModel.onProbeProvider(providerId, slotIndex)
                     },
                     onDiscoverModelsClick = { /* se conecta en F3 */ },
+                    showKeyPackageImport = EditionConfig.IS_CREATOR,
+                    onImportKeyPackage = settingsViewModel::onImportKeyPackage,
                 )
             }
 

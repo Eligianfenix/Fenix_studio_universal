@@ -16,6 +16,9 @@ import com.fenix.studio.core.database.entity.ProviderModelEntity
 import com.fenix.studio.core.designsystem.theme.FenixThemeMode
 import com.fenix.studio.core.designsystem.theme.FenixTouchTargetProfile
 import com.fenix.studio.core.network.catalog.AiProviderCatalog
+import com.fenix.studio.core.network.catalog.CustomProviderRecord
+import com.fenix.studio.core.network.catalog.CustomProviderRegistry
+import com.fenix.studio.core.network.catalog.CustomProviderWriter
 import com.fenix.studio.core.network.catalog.ProviderConnectionProbe
 import com.fenix.studio.core.network.discovery.DynamicModelDiscoveryService
 import com.fenix.studio.core.security.archive.FenixPackageManifest
@@ -42,6 +45,7 @@ class SettingsAndByokVaultViewModel(
     private val archiveManager: FenixSovereignArchiveManager = FenixSovereignArchiveManager(),
     private val discoveryService: DynamicModelDiscoveryService? = null,
     private val providerProbe: ProviderConnectionProbe = ProviderConnectionProbe(),
+    private val customProviderRegistry: CustomProviderWriter? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsAndVaultUiState())
@@ -152,6 +156,157 @@ class SettingsAndByokVaultViewModel(
     }
 
     /**
+     * Importa un paquete JSON con varias claves BYOK de una sola vez.
+     *
+     * Reglas:
+     * - Cada clave se identifica por proveedor + etiqueta (correo). Varias cuentas del
+     *   mismo proveedor conviven en ranuras distintas (hasta 6).
+     * - Si la etiqueta ya existe y la clave es la misma, no se toca nada.
+     * - Si la etiqueta existe pero la clave cambió, se actualiza esa ranura.
+     * - Si no existe la etiqueta, se usa una ranura libre. Una clave idéntica sin etiqueta
+     *   adopta la etiqueta en lugar de duplicarse.
+     * - Los `providers` del paquete crean o actualizan proveedores personalizados.
+     *
+     * Las claves nunca se escriben en el estado de la UI ni en logs.
+     */
+    fun onImportKeyPackage(json: String) {
+        val knownProviderIds = AiProviderCatalog.allProviders().map { it.id }.toSet()
+        val parsed = ByokKeyPackageParser.parse(json, knownProviderIds)
+        if (parsed.error != null) {
+            _uiState.update {
+                it.copy(
+                    keyPackageImport = ByokImportUiModel(
+                        rejected = parsed.rejected,
+                        error = parsed.error,
+                    ),
+                )
+            }
+            return
+        }
+
+        val failures = mutableListOf<String>()
+        var customCreated = 0
+        var customUpdated = 0
+        val registry = customProviderRegistry
+
+        parsed.customProviders.forEach { provider ->
+            if (registry == null) {
+                failures += "«${provider.id}»: registro de proveedores no disponible"
+                return@forEach
+            }
+            try {
+                val existed = registry.records().any { it.id == provider.id }
+                registry.upsert(
+                    CustomProviderRecord(
+                        id = provider.id,
+                        displayName = provider.displayName,
+                        baseUrl = provider.baseUrl,
+                        defaultModelId = provider.defaultModelId,
+                        ring = provider.ring,
+                        modelsUrl = provider.modelsUrl,
+                    ),
+                )
+                if (existed) customUpdated++ else customCreated++
+            } catch (_: Exception) {
+                failures += "«${provider.id}»: no se pudo guardar el proveedor"
+            }
+        }
+
+        var added = 0
+        var updated = 0
+        var unchanged = 0
+        val notices = mutableListOf<String>()
+
+        parsed.keys.forEach { entry ->
+            val slots = keystoreVault.listConfiguredSlots(entry.providerId)
+            val byLabel = entry.label?.let { wanted ->
+                slots.firstOrNull { it.label?.equals(wanted, ignoreCase = true) == true }
+            }
+
+            // Una clave idéntica ya guardada reutiliza su ranura: reimportar no duplica.
+            val identical = if (byLabel == null) {
+                slots.firstOrNull { slot ->
+                    runCatching {
+                        keystoreVault.getDecryptedApiKey(entry.providerId, slot.slotIndex)
+                    }.getOrNull() == entry.apiKey
+                }
+            } else {
+                null
+            }
+
+            // La etiqueta del paquete se adopta solo si la ranura todavía no tenía una.
+            val adoptable = identical?.takeIf { entry.label != null && it.label == null }
+            val existing = byLabel ?: identical
+            val targetSlot = existing?.slotIndex
+                ?: (0 until FenixKeystoreVault.MAX_SLOTS_PER_PROVIDER)
+                    .firstOrNull { idx -> slots.none { it.slotIndex == idx } }
+
+            if (targetSlot == null) {
+                failures += "«${entry.providerId}» ${entry.label ?: "sin etiqueta"}: sin ranura libre (máximo 6)"
+                return@forEach
+            }
+
+            if (existing != null) {
+                val current = runCatching {
+                    keystoreVault.getDecryptedApiKey(entry.providerId, targetSlot)
+                }.getOrNull()
+                val sameKey = current == entry.apiKey
+                // Sin cambios: misma clave y la etiqueta ya está puesta (o el paquete no trae una).
+                if (sameKey && (entry.label == null || existing.label != null)) {
+                    // Dos cuentas declaradas con la misma clave comparten credencial: se avisa
+                    // en lugar de duplicar el secreto en dos ranuras.
+                    val incoming = entry.label
+                    val stored = existing.label
+                    if (incoming != null && stored != null && !incoming.equals(stored, ignoreCase = true)) {
+                        notices += "«${entry.providerId}» $incoming: usa la misma clave que «$stored»; " +
+                            "se conserva una sola ranura"
+                    }
+                    unchanged++
+                    return@forEach
+                }
+            }
+
+            try {
+                keystoreVault.storeApiKey(
+                    providerId = entry.providerId,
+                    slotIndex = targetSlot,
+                    plaintextApiKey = entry.apiKey,
+                    label = entry.label,
+                )
+                when {
+                    byLabel != null -> updated++
+                    adoptable != null -> updated++
+                    else -> added++
+                }
+                val suffix = entry.apiKey.takeLast(4).padStart(8, '*')
+                refreshSlotsForProvider(
+                    providerId = entry.providerId,
+                    updatedSlotIndex = targetSlot,
+                    maskedHint = suffix,
+                )
+            } catch (_: Exception) {
+                failures += "«${entry.providerId}» ${entry.label ?: "sin etiqueta"}: no se pudo cifrar"
+            }
+        }
+
+        refreshProviderCards()
+        _uiState.update {
+            it.copy(
+                keyPackageImport = ByokImportUiModel(
+                    imported = added,
+                    updated = updated,
+                    unchanged = unchanged,
+                    customProvidersCreated = customCreated,
+                    customProvidersUpdated = customUpdated,
+                    rejected = parsed.rejected + failures,
+                    notices = notices,
+                ),
+                providerProbe = null,
+            )
+        }
+    }
+
+    /**
      * Prueba la conexión real contra el proveedor usando la clave de la ranura indicada.
      * No consume cuota de generación: consulta `GET /models`.
      */
@@ -175,6 +330,9 @@ class SettingsAndByokVaultViewModel(
                         message = result.message,
                         modelsFound = result.modelsFound,
                         sampleModels = result.sampleModels,
+                        slotLabel = keystoreVault.listConfiguredSlots(providerId)
+                            .firstOrNull { it.slotIndex == slotIndex }
+                            ?.label,
                     ),
                 )
             }
@@ -182,10 +340,14 @@ class SettingsAndByokVaultViewModel(
     }
 
     private fun refreshProviderCards() {
-        val cards = AiProviderCatalog.providers.map { spec ->
-            val configured = if (spec.keyless) emptyList() else {
-                keystoreVault.listConfiguredSlots(spec.id).map { it.slotIndex }
+        val cards = AiProviderCatalog.allProviders().map { spec ->
+            val configuredSlots = if (spec.keyless) emptyList() else {
+                keystoreVault.listConfiguredSlots(spec.id)
             }
+            val configured = configuredSlots.map { it.slotIndex }
+            val labels = configuredSlots
+                .mapNotNull { slot -> slot.label?.let { slot.slotIndex to it } }
+                .toMap()
             ProviderCardUiModel(
                 providerId = spec.id,
                 displayName = spec.displayName,
@@ -193,6 +355,7 @@ class SettingsAndByokVaultViewModel(
                 isKeyless = spec.keyless,
                 configuredSlots = configured.size,
                 configuredSlotIndices = configured,
+                slotLabels = labels,
                 defaultModelId = spec.defaultModelId,
                 notes = spec.notes,
                 endpointVerified = spec.endpointVerified,
@@ -257,6 +420,7 @@ class SettingsAndByokVaultViewModel(
                     masterKeyProvider = AndroidHardwareKeyProvider(),
                     slotStore = SharedPreferencesEncryptedSlotStore(context.applicationContext),
                 ),
+                customProviderRegistry = CustomProviderRegistry.initialize(context.applicationContext),
             )
     }
 }

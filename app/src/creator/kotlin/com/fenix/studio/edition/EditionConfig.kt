@@ -17,6 +17,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fenix.studio.core.accessibility.tts.HybridTtsEngine
 import com.fenix.studio.core.accessibility.tts.NativePiperTtsEngine
 import com.fenix.studio.core.document.ingestion.PdfBoxRuntime
+import com.fenix.studio.core.network.catalog.CustomProviderRegistry
 import com.fenix.studio.feature.processor.PreIngestionViewModel
 import com.fenix.studio.feature.processor.ProcessorViewModel
 import com.fenix.studio.queue.FenixQueueRuntime
@@ -34,6 +35,9 @@ object EditionConfig {
 object EditionBootstrap {
     fun initialize(context: Context) {
         PdfBoxRuntime.initialize(context)
+        // Proveedores personalizados importados: deben estar publicados antes de
+        // construir el router del chat y de la cola.
+        CustomProviderRegistry.initialize(context)
         // Cola única de proceso + WorkManager con la fábrica explícita. Debe correr antes
         // de que P-06 encolar trabajo.
         FenixQueueRuntime.initialize(context)

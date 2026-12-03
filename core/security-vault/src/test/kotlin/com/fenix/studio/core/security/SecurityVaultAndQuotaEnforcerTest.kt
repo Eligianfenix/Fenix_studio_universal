@@ -63,6 +63,22 @@ class SecurityVaultAndQuotaEnforcerTest {
     }
 
     @Test
+    fun `la etiqueta de la cuenta se guarda y se conserva al reemplazar la clave`() {
+        val vault = FenixKeystoreVault(JvmMemoryMasterKeyProvider())
+
+        vault.storeApiKey("gemini", 0, "clave-uno", label = "uno@gmail.com")
+        assertEquals("uno@gmail.com", vault.listConfiguredSlots("gemini")[0].label)
+
+        // Reemplazar una clave vencida no debe perder el correo asociado.
+        vault.storeApiKey("gemini", 0, "clave-dos")
+        assertEquals("uno@gmail.com", vault.listConfiguredSlots("gemini")[0].label)
+        assertEquals("clave-dos", vault.getDecryptedApiKey("gemini", 0))
+
+        vault.storeApiKey("gemini", 1, "clave-tres", label = "dos@gmail.com")
+        assertEquals("dos@gmail.com", vault.listConfiguredSlots("gemini")[1].label)
+    }
+
+    @Test
     fun `FenixSovereignArchiveManager streams encrypted fenix packages and sanitizes private notes for community`() {
         val keyProvider = JvmMemoryMasterKeyProvider()
         val archiveKey = keyProvider.getOrCreateAes256Key("archive_test_key")

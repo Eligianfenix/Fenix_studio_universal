@@ -47,6 +47,8 @@ data class ProviderCardUiModel(
     val isKeyless: Boolean,
     val configuredSlots: Int,
     val configuredSlotIndices: List<Int>,
+    /** Etiqueta visible (correo o cuenta) por ranura configurada. */
+    val slotLabels: Map<Int, String> = emptyMap(),
     val defaultModelId: String?,
     val notes: String,
     val endpointVerified: Boolean,
@@ -62,7 +64,30 @@ data class ProviderProbeUiModel(
     val message: String,
     val modelsFound: Int = 0,
     val sampleModels: List<String> = emptyList(),
+    /** Correo o cuenta de la ranura probada, para saber cuál falló. */
+    val slotLabel: String? = null,
 )
+
+/**
+ * Resumen de una importación de paquete de claves (`P-04`, solo edición `creator`).
+ *
+ * No contiene claves: únicamente conteos y descripciones de entradas rechazadas.
+ */
+@Immutable
+data class ByokImportUiModel(
+    val imported: Int = 0,
+    val updated: Int = 0,
+    val unchanged: Int = 0,
+    val customProvidersCreated: Int = 0,
+    val customProvidersUpdated: Int = 0,
+    val rejected: List<String> = emptyList(),
+    /** Avisos que no impiden la importación (por ejemplo, dos cuentas con la misma clave). */
+    val notices: List<String> = emptyList(),
+    val error: String? = null,
+) {
+    val hasChanges: Boolean
+        get() = imported > 0 || updated > 0 || customProvidersCreated > 0 || customProvidersUpdated > 0
+}
 
 /**
  * Estado del Entorno Linux Pasivo (`P-03d`): 0 MB de RAM consumidos en reposo hasta invocación explícita.
@@ -99,5 +124,6 @@ data class SettingsAndVaultUiState(
     val providerCards: List<ProviderCardUiModel> = emptyList(),
     val providerProbe: ProviderProbeUiModel? = null,
     val probingProviderId: String? = null,
+    val keyPackageImport: ByokImportUiModel? = null,
     val lastExportedArchiveSanitized: Boolean? = null,
 )

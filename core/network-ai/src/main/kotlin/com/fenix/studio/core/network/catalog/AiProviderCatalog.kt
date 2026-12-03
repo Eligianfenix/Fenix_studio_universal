@@ -384,13 +384,29 @@ object AiProviderCatalog {
         ),
     )
 
+    /**
+     * Proveedores personalizados cargados desde el registro persistente. Se publican al
+     * arrancar y cada vez que la importación crea o borra uno.
+     */
+    @Volatile
+    private var customProviders: List<AiProviderSpec> = emptyList()
+
+    fun installCustomProviders(list: List<AiProviderSpec>) {
+        customProviders = list.toList()
+    }
+
+    fun customProviders(): List<AiProviderSpec> = customProviders
+
+    /** Catálogo fijo + proveedores personalizados. */
+    fun allProviders(): List<AiProviderSpec> = providers + customProviders
+
     fun byId(providerId: String): AiProviderSpec? =
-        providers.firstOrNull { it.id == providerId }
+        allProviders().firstOrNull { it.id == providerId }
 
     fun keylessProviders(): List<AiProviderSpec> =
-        providers.filter { it.keyless }
+        allProviders().filter { it.keyless }
 
     fun byokProviders(): List<AiProviderSpec> =
-        providers.filterNot { it.keyless }
+        allProviders().filterNot { it.keyless }
             .sortedBy { it.ring.order }
 }
