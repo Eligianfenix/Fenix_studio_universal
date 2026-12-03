@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.util.Base64
 import javax.crypto.AEADBadTagException
 
 class SecurityVaultAndQuotaEnforcerTest {
@@ -45,6 +46,20 @@ class SecurityVaultAndQuotaEnforcerTest {
         assertThrows(AEADBadTagException::class.java) {
             vault.decryptApiKey(slot0, expectedProviderId = "gemini", expectedSlotIndex = 1)
         }
+    }
+
+    @Test
+    fun `FenixKeystoreVault deja que el proveedor genere un IV nuevo en cada guardado`() {
+        val vault = FenixKeystoreVault(JvmMemoryMasterKeyProvider())
+
+        val first = vault.storeApiKey("gemini", 0, "clave-uno")
+        val second = vault.storeApiKey("gemini", 0, "clave-dos")
+
+        assertEquals(12, Base64.getDecoder().decode(first.initializationVectorBase64).size)
+        // AndroidKeyStore exige cifrado aleatorizado: la app no puede imponer el IV.
+        // Reutilizar el IV rompería GCM, así que cada guardado debe traer uno nuevo.
+        assertFalse(first.initializationVectorBase64 == second.initializationVectorBase64)
+        assertEquals("clave-dos", vault.getDecryptedApiKey("gemini", 0))
     }
 
     @Test

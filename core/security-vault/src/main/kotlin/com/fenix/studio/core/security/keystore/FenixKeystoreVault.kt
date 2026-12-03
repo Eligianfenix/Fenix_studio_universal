@@ -129,7 +129,6 @@ class FenixKeystoreVault(
             put(storageKey(slot.providerId, slot.slotIndex), slot)
         }
     }
-    private val secureRandom = SecureRandom()
 
     /**
      * Almacena y cifra una API Key en el slot indicado `[0..5]` del proveedor.
@@ -145,15 +144,18 @@ class FenixKeystoreVault(
 
         val secretKey = masterKeyProvider.getOrCreateAes256Key(KEY_ALIAS_BYOK_AES)
         val cipher = Cipher.getInstance(TRANSFORMATION_AES_GCM)
-        val iv = ByteArray(GCM_IV_LENGTH_BYTES).also { secureRandom.nextBytes(it) }
-        val spec = GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv)
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey, spec)
+        // El IV lo genera el proveedor criptográfico. En AndroidKeyStore la clave exige
+        // cifrado aleatorizado y rechaza un IV provisto por la app
+        // (`InvalidAlgorithmParameterException: Caller-provided IV not permitted`).
+        // Para la clave JCA en memoria el comportamiento es equivalente.
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey)
 
         val aadBytes = buildSlotAad(providerId, slotIndex)
         cipher.updateAAD(aadBytes)
 
         val ciphertext = cipher.doFinal(plaintextApiKey.trim().toByteArray(StandardCharsets.UTF_8))
-        val effectiveIv = cipher.iv ?: iv
+        val effectiveIv = cipher.iv
+            ?: throw IllegalStateException("El proveedor criptográfico no generó un IV para AES-GCM.")
 
         val encryptedSlot = EncryptedApiKeySlot(
             providerId = providerId.trim(),
@@ -255,7 +257,6 @@ class FenixKeystoreVault(
     companion object {
         const val MAX_SLOTS_PER_PROVIDER: Int = 6
         private const val TRANSFORMATION_AES_GCM = "AES/GCM/NoPadding"
-        private const val GCM_IV_LENGTH_BYTES = 12
         private const val GCM_TAG_LENGTH_BITS = 128
         private const val KEY_ALIAS_BYOK_AES = "fenix_studio_byok_aes256_master"
         private const val KEY_ALIAS_QUOTA_HMAC = "fenix_studio_quota_hmac_sha256"
