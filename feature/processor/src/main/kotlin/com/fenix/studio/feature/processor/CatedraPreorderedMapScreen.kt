@@ -145,7 +145,10 @@ fun CatedraPreorderedMapScreen(
             }
         }
 
-        items(items = ui.units, key = { it.unitNumber }) { unit ->
+        // La clave combina número + título: el motor de syllabus puede volver a emitir el
+        // mismo número de unidad con distinto título (p. ej. "1.1" dos veces), y LazyColumn
+        // falla con "Duplicate key" al recompo­ner al hacer scroll. Con esto la app no se cierra.
+        items(items = ui.units, key = { "${it.unitNumber}::${it.unitTitle}" }) { unit ->
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = "Unidad ${unit.unitNumber}: ${unit.unitTitle}",
@@ -353,7 +356,7 @@ private fun PlacementDialog(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    items(items = units, key = { it.unitNumber }) { unit ->
+                    items(items = units, key = { "${it.unitNumber}::${it.unitTitle}" }) { unit ->
                         Text(
                             text = "Unidad ${unit.unitNumber}: ${unit.unitTitle}",
                             style = typography.labelLarge.copy(fontWeight = FontWeight.Bold),
