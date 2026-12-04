@@ -49,6 +49,7 @@ class CurricularSyllabusParser {
     private enum class ParserState {
         HEADER_PREAMBLE,
         INSIDE_UNIT_HEADER,
+        INSIDE_UNIT_CONTENTS,
         INSIDE_POINT_BODY,
         INSIDE_UNIT_BIBLIOGRAPHY,
         INSIDE_GENERAL_BIBLIOGRAPHY,
@@ -75,6 +76,10 @@ class CurricularSyllabusParser {
         var currentState = ParserState.HEADER_PREAMBLE
         var currentUnit: UnitBuilder? = null
         var currentPoint: PointBuilder? = null
+        // Dentro de CONTENIDOS, un párrafo sin letra abre punto nuevo solo si el
+        // anterior cerró oración. Evita cortar párrafos que el extractor parte en
+        // varias líneas (típico en PDF), sin depender del contenido de la materia.
+        var contentsLineEndedSentence = true
 
         for (rawLine in sanitizedLines) {
             val line = rawLine.trim()
@@ -99,7 +104,7 @@ class CurricularSyllabusParser {
                 val newUnit = UnitBuilder(
                     unitNumber = unitIndex,
                     officialLabel = officialLabel,
-                    title = trailingTitle.ifEmpty { officialLabel },
+                    title = collapseWhitespace(trailingTitle).ifEmpty { officialLabel },
                 )
                 unitsAccumulator.add(newUnit)
                 currentUnit = newUnit
@@ -112,6 +117,16 @@ class CurricularSyllabusParser {
             val unitBibMatch = UNIT_BIBLIOGRAPHY_HEADER_REGEX.matchEntire(line)
             if (unitBibMatch != null && currentState != ParserState.INSIDE_GENERAL_BIBLIOGRAPHY) {
                 currentState = ParserState.INSIDE_UNIT_BIBLIOGRAPHY
+                continue
+            }
+
+            // 3.5 ¿Bloque "CONTENIDOS" de la unidad? Es una etiqueta estructural del
+            // programa (no una disciplina): sus ítems "a.-", "b)" o párrafos son los
+            // puntos curriculares reales de la unidad, no metadatos de portada.
+            if (currentUnit != null && CONTENTS_HEADER_REGEX.matches(line)) {
+                currentState = ParserState.INSIDE_UNIT_CONTENTS
+                currentPoint = null
+                contentsLineEndedSentence = true
                 continue
             }
 
@@ -142,7 +157,52 @@ class CurricularSyllabusParser {
                 continue
             }
 
-            // 6. ¿Cita bibliográfica inline debajo de un Punto Temático?
+            // 6. Dentro del bloque CONTENIDOS: cada ítem "a.-", "b)" o párrafo con
+            // código decimal es un punto curricular real. Un párrafo sin letra abre
+            // punto nuevo si el anterior cerró oración; si no, es continuación del
+            // punto activo (el extractor de PDF suele cortar a mitad de frase).
+            if (currentState == ParserState.INSIDE_UNIT_CONTENTS && currentUnit != null) {
+                val letteredItem = LETTERED_CONTENT_ITEM_REGEX.matchEntire(line)
+                val decimalItem = DECIMAL_POINT_REGEX.matchEntire(line)
+                val decimalCode = decimalItem?.groupValues?.get(1)?.trim()
+                val decimalUnit = decimalCode?.substringBefore('.')?.toIntOrNull()
+                if (letteredItem != null) {
+                    val letter = letteredItem.groupValues[1].lowercase(Locale.ROOT)
+                    val body = letteredItem.groupValues[2].trim()
+                    val pointBuilder = createPointBuilderFromText(
+                        "${currentUnit.unitNumber}.$letter",
+                        body,
+                    )
+                    currentUnit.points.add(pointBuilder)
+                    currentPoint = pointBuilder
+                } else if (decimalItem != null && decimalCode != null && decimalUnit == currentUnit.unitNumber) {
+                    val pointBuilder = createPointBuilderFromText(
+                        decimalCode,
+                        decimalItem.groupValues[2].trim(),
+                    )
+                    currentUnit.points.add(pointBuilder)
+                    currentPoint = pointBuilder
+                } else {
+                    val activePoint = currentPoint
+                    val opensNewPoint = activePoint == null ||
+                        (contentsLineEndedSentence && startsWithSentenceCase(line))
+                    if (opensNewPoint) {
+                        val pointIndex = currentUnit.points.size + 1
+                        val pointBuilder = createPointBuilderFromText(
+                            "${currentUnit.unitNumber}.$pointIndex",
+                            line,
+                        )
+                        currentUnit.points.add(pointBuilder)
+                        currentPoint = pointBuilder
+                    } else if (activePoint != null) {
+                        appendAdditionalTopicsToPoint(activePoint, line)
+                    }
+                }
+                contentsLineEndedSentence = endsSentence(line)
+                continue
+            }
+
+            // 7. ¿Cita bibliográfica inline debajo de un Punto Temático?
             if (CITATION_LINE_DETECTOR_REGEX.containsMatchIn(line) && currentUnit != null) {
                 parseCitationLine(
                     line = line,
@@ -256,7 +316,7 @@ class CurricularSyllabusParser {
             // 10. Continuación de párrafo dentro de un encabezado de unidad o de un punto.
             if (currentState == ParserState.INSIDE_UNIT_HEADER && currentUnit != null) {
                 if (currentUnit.title == currentUnit.officialLabel && line.length < 110) {
-                    currentUnit.title = line
+                    currentUnit.title = collapseWhitespace(line)
                 }
                 // Líneas sin numeración explícita bajo una unidad estructurada: se ignoran como
                 // metadatos/descripción del programa rector (departamento, carrera, plan, régimen,
@@ -535,11 +595,26 @@ class CurricularSyllabusParser {
         return letters.all { it.isUpperCase() }
     }
 
+    private fun collapseWhitespace(value: String): String =
+        value.trim().replace(WHITESPACE_RUN_REGEX, " ")
+
+    /** ¿La línea arranca como oración (mayúscula o signo de apertura)? */
+    private fun startsWithSentenceCase(line: String): Boolean {
+        val first = line.trimStart().firstOrNull() ?: return false
+        return first.isUpperCase() || first in SENTENCE_OPENERS
+    }
+
+    /** ¿La línea cierra oración, aun con comillas o paréntesis finales? */
+    private fun endsSentence(line: String): Boolean {
+        val tail = line.trimEnd().trimEnd(*SENTENCE_TRAILING_CLOSERS)
+        return tail.lastOrNull()?.let { it in SENTENCE_TERMINATORS } ?: false
+    }
+
     private fun createPointBuilderFromText(officialCode: String, rawTitleAndTopics: String): PointBuilder {
         val segments = rawTitleAndTopics.split(INLINE_TOPIC_SPLITTER_REGEX)
             .map { it.trim().trimEnd('.', ';', ':') }
             .filter { it.length >= 3 }
-        val mainTitle = segments.firstOrNull() ?: rawTitleAndTopics.trim()
+        val mainTitle = collapseWhitespace(segments.firstOrNull() ?: rawTitleAndTopics)
         val concepts = extractConceptsFromPointSegments(
             officialCode,
             segments.ifEmpty { listOf(mainTitle) },
@@ -718,6 +793,27 @@ class CurricularSyllabusParser {
             option = RegexOption.IGNORE_CASE,
         )
         private val YEAR_EXTRACTOR_REGEX = Regex("""\b(18\d{2}|19\d{2}|20[0-3]\d)[a-z]?\b""")
-        private val INLINE_TOPIC_SPLITTER_REGEX = Regex("""(?:\.\s+\-\s+|\.\s+|\;\s+)""")
+        private val INLINE_TOPIC_SPLITTER_REGEX = Regex("""(?:\.\s+\-\s+|(?<=[\.\!\?;])\s+)""")
+        private val WHITESPACE_RUN_REGEX = Regex("""\s+""")
+
+        /** Etiqueta estructural del bloque de temas de una unidad. */
+        private val CONTENTS_HEADER_REGEX = Regex(
+            pattern = """^\s*CONTENIDOS?(?:\s+M[IÍ]NIMOS)?\s*:?\s*$""",
+            option = RegexOption.IGNORE_CASE,
+        )
+
+        /** Signos con los que un párrafo de contenidos puede abrir oración. */
+        private val SENTENCE_OPENERS = setOf('¿', '¡', '“', '"', '‘', '\'', '(', '[')
+
+        /** Puntuación que indica que el párrafo anterior terminó una oración. */
+        private val SENTENCE_TERMINATORS = setOf('.', ';', ':', '!', '?', '…')
+
+        /** Cierres que pueden seguir al punto final y no deben ocultarlo. */
+        private val SENTENCE_TRAILING_CLOSERS = charArrayOf('"', '\'', '”', '’', ')', ']', '}')
+
+        /** Ítem de contenido: "a.- ...", "b) ...", "c. ...", "F- ...". */
+        private val LETTERED_CONTENT_ITEM_REGEX = Regex(
+            pattern = """^\s*([a-zA-Z])\s*[\)\.\-—–]+\s*(.+)$""",
+        )
     }
 }

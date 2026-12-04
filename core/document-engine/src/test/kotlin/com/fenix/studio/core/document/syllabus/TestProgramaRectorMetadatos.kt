@@ -55,6 +55,7 @@ class ProgramaRectorMetadatosTest {
         Que el alumno logre conocer los conceptos básicos.
         CONTENIDOS:
         ¿Qué es la economía? Concepto y objeto de la economía política.
+        La economía como ciencia de la realidad social.
         Bibliografía especifica
         Haverman, R y Knopf, K.- "El sistema de precios"-Amorrortu Editores.1970
         Bibliografía Complementaria
@@ -64,6 +65,8 @@ class ProgramaRectorMetadatosTest {
         Que el alumno conozca los conceptos básicos de la teoría microeconómica.
         CONTENIDOS:
         a.- Demanda, oferta y precio. Teoría de la producción.
+        b.- Mercado, concepto. Clasificación de los mercados.
+        c.- La competencia pura y perfecta.
     """.trimIndent()
 
     @Test
@@ -91,6 +94,17 @@ class ProgramaRectorMetadatosTest {
 
         assertEquals("OBJETO Y CONTENIDO DE LA CIENCIA ECONOMICA", units[0].unitTitle)
         assertEquals("TEORIA DE LOS PRECIOS", units[1].unitTitle)
+
+        // Los puntos reales salen del bloque CONTENIDOS, no del título de la unidad.
+        assertEquals(listOf("1.1", "1.2"), units[0].points.map { it.pointCode })
+        assertEquals("¿Qué es la economía?", units[0].points[0].officialTitle)
+        assertEquals(
+            "La economía como ciencia de la realidad social",
+            units[0].points[1].officialTitle,
+        )
+        assertEquals(listOf("2.a", "2.b", "2.c"), units[1].points.map { it.pointCode })
+        assertEquals("Demanda, oferta y precio", units[1].points[0].officialTitle)
+        assertEquals("Mercado, concepto", units[1].points[1].officialTitle)
     }
 
     @Test

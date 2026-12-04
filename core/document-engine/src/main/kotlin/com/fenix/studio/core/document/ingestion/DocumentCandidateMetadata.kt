@@ -82,13 +82,31 @@ class DocumentCandidateExtractor(
         )
     }
 
-    /** Primera línea con forma de título; si no hay, el nombre del archivo. */
-    private fun detectTitle(headerText: String, fileNameStem: String): String =
-        headerText.lines()
+    /**
+     * Título visible del documento. Prioriza el nombre de la asignatura declarado en la
+     * portada ("NOMBRE DE LA ASIGNATURA: …", "MATERIA: …", "CÁTEDRA: …"); si no existe,
+     * la primera línea con forma de título que no sea un rótulo institucional
+     * (universidad, facultad, departamento, carrera…). Nunca usa la universidad como título
+     * del programa. Si no hay ninguna, cae al nombre del archivo.
+     */
+    private fun detectTitle(headerText: String, fileNameStem: String): String {
+        val explicitSubject = SUBJECT_NAME_LABEL_REGEX.find(headerText)
+            ?.groupValues?.get(1)
+            ?.trim()
+            ?.trim('"', '“', '”', '\'', '‘', '’')
+            ?.trim()
+            ?.takeIf { it.length in MIN_TITLE_LENGTH..MAX_TITLE_LENGTH }
+        if (explicitSubject != null) return explicitSubject
+
+        val titleLikeLines = headerText.lines()
             .map { it.trim() }
             .filter { line -> line.length in MIN_TITLE_LENGTH..MAX_TITLE_LENGTH }
-            .firstOrNull { line -> line.any { it.isLetter() } && !PAGE_NUMBER_LINE.matches(line) }
-            ?: fileNameStem
+            .filter { line -> line.any { it.isLetter() } && !PAGE_NUMBER_LINE.matches(line) }
+
+        return titleLikeLines.firstOrNull { line ->
+            INSTITUTIONAL_WORDS.none { word -> line.contains(word, ignoreCase = true) }
+        } ?: titleLikeLines.firstOrNull() ?: fileNameStem
+    }
 
     /**
      * Último pie de página en números romanos dentro de las primeras páginas.
@@ -150,6 +168,11 @@ class DocumentCandidateExtractor(
             "universidad", "facultad", "carrera", "licenciatura", "profesorado", "instituto",
             "cátedra", "catedra", "departamento", "seminario", "materia", "asignatura",
             "programa", "plan de estudios",
+        )
+
+        /** "NOMBRE DE LA ASIGNATURA: …", "MATERIA: …", "CÁTEDRA: …", "ESPACIO CURRICULAR: …". */
+        val SUBJECT_NAME_LABEL_REGEX = Regex(
+            """(?im)^\s*(?:NOMBRE\s+DE\s+LA\s+)?(?:ASIGNATURA|MATERIA|C[ÁA]TEDRA|ESPACIO\s+CURRICULAR)\s*[:\-—]\s*(.+)$""",
         )
 
         val ROMAN_FOOTER_LINE = Regex("""^(?:[-–—]\s*)?[ivxlcdm]{1,7}(?:\s*[-–—])?$""")
