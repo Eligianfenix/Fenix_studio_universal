@@ -61,6 +61,14 @@ class CurricularSyllabusParser {
      */
     fun parseSyllabusText(rawSyllabusText: String, classroomId: String = ""): ParsedSyllabusResult {
         val sanitizedLines = sanitizeAndSplitLines(rawSyllabusText)
+        // Presencia de al menos un contenedor macro (Unidad/Bolilla/Módulo/Eje/…). Si el
+        // documento ES estructurado, las MAYÚSCULAS del preámbulo son metadatos de portada
+        // (departamento, carrera, plan, régimen, equipo, año), nunca puntos curriculares.
+        // El modo "subtítulos temáticos libres" queda reservado a programas que organizan
+        // sus contenidos ÚNICAMENTE con MAYÚSCULAS, sin contenedores (ADR-0011/0017).
+        val hasStructuredContainers = sanitizedLines.any { line ->
+            MACRO_CONTAINER_REGEX.matchEntire(line.trim()) != null
+        }
         var detectedHierarchyStyle = "UNIDADES_ESTANDAR"
         val unitsAccumulator = ArrayList<UnitBuilder>()
         val citationsAccumulator = ArrayList<SyllabusCitationEntry>()
@@ -148,10 +156,20 @@ class CurricularSyllabusParser {
             }
 
             // 7. ¿Punto con numeración decimal explícita ("1.1", "2.3.1")?
+            // En un programa estructurado, antes de la primera unidad los decimales son
+            // numeración de secciones de la portada (p. ej. "1.4 . OBJETIVOS…"): no crean
+            // unidad implícita. Dentro de una unidad, el código debe pertenecer a esa unidad
+            // ("1.1" bajo Unidad 1). En programas sin contenedores se conserva el modo libre.
             val decimalPointMatch = DECIMAL_POINT_REGEX.matchEntire(line)
             if (decimalPointMatch != null) {
-                val activeUnit = currentUnit ?: createImplicitUnit(unitsAccumulator).also { currentUnit = it }
                 val rawCode = decimalPointMatch.groupValues[1].trim()
+                val codeUnit = rawCode.substringBefore('.').toIntOrNull()
+                if (hasStructuredContainers &&
+                    (currentUnit == null || codeUnit != currentUnit.unitNumber)
+                ) {
+                    continue
+                }
+                val activeUnit = currentUnit ?: createImplicitUnit(unitsAccumulator).also { currentUnit = it }
                 val pointBody = decimalPointMatch.groupValues[2].trim()
                 val segments = rawCode.split(".")
                 if (segments.size >= 3 && currentPoint != null && rawCode.startsWith(currentPoint.officialCode + ".")) {
@@ -172,11 +190,18 @@ class CurricularSyllabusParser {
             }
 
             // 8. ¿Punto con numeración ordinal simple ("Tema 1:", "2) ...")?
+            // En un programa estructurado solo se acepta la forma con palabra clave
+            // ("TEMA/PUNTO/SUBTEMA/CONTENIDO 1:"). Un "4." suelto después de las unidades
+            // es una sección del documento, no un punto curricular. "CONTENIDOS:" ya no
+            // matchea porque la palabra clave exige límite de palabra.
             val ordinalPointMatch = ORDINAL_POINT_REGEX.matchEntire(line)
             if (ordinalPointMatch != null && currentUnit != null) {
-                val activeUnit = currentUnit
                 val tokenA = ordinalPointMatch.groupValues[1]
                 val tokenB = ordinalPointMatch.groupValues[2]
+                if (hasStructuredContainers && tokenA.isEmpty()) {
+                    continue
+                }
+                val activeUnit = currentUnit
                 val pointBody = ordinalPointMatch.groupValues[3].trim()
                 val rawOrdinal = tokenA.ifEmpty { tokenB }
                 val pointIndex = parseOrdinalOrRomanToInt(rawOrdinal, activeUnit.points.size + 1)
@@ -204,7 +229,14 @@ class CurricularSyllabusParser {
             }
 
             // 9.5 ¿Subtítulo temático en MAYÚSCULAS (programa desestructurado sin contenedores)?
+            // Se activa cuando no existen contenedores explícitos (Unidad/Bolilla/Módulo/…); las
+            // líneas en MAYÚSCULAS se convierten en puntos sintéticos numerados 1.1, 1.2, 1.3…
+            // Bajo una unidad estructurada ya creada (INSIDE_UNIT_HEADER) las MAYÚSCULAS son
+            // metadatos del programa rector, no puntos curriculares: no se hardcodean palabras
+            // académicas, se valida el estado del autómata.
             if (isUnstructuredSubtitle(line)) {
+                if (currentState == ParserState.INSIDE_UNIT_HEADER) continue
+                if (hasStructuredContainers && currentState == ParserState.HEADER_PREAMBLE) continue
                 val isPendingUnitTitle = currentState == ParserState.INSIDE_UNIT_HEADER &&
                     currentUnit != null &&
                     currentUnit.title == currentUnit.officialLabel
@@ -225,14 +257,12 @@ class CurricularSyllabusParser {
             if (currentState == ParserState.INSIDE_UNIT_HEADER && currentUnit != null) {
                 if (currentUnit.title == currentUnit.officialLabel && line.length < 110) {
                     currentUnit.title = line
-                } else {
-                    val pointIndex = currentUnit.points.size + 1
-                    val code = "${currentUnit.unitNumber}.$pointIndex"
-                    val pointBuilder = createPointBuilderFromText(code, line)
-                    currentUnit.points.add(pointBuilder)
-                    currentPoint = pointBuilder
-                    currentState = ParserState.INSIDE_POINT_BODY
                 }
+                // Líneas sin numeración explícita bajo una unidad estructurada: se ignoran como
+                // metadatos/descripción del programa rector (departamento, carrera, plan, régimen,
+                // equipo, introducción, objetivos), no se convierten en puntos curriculares
+                // sintéticos. Los puntos reales ya fueron capturados por los pasos 7 y 8.
+                // No se hardcodean palabras académicas: se valida la forma numérica del punto.
             } else if (currentState == ParserState.INSIDE_POINT_BODY && currentPoint != null) {
                 appendAdditionalTopicsToPoint(currentPoint, line)
             }
@@ -649,7 +679,7 @@ class CurricularSyllabusParser {
 
     private companion object {
         private val MACRO_CONTAINER_REGEX = Regex(
-            pattern = """^\s*(?:(?:\d+[\.\-\)]\s*)?)(UNIDAD(?:\s+TEM[AÁ]TICA)?|BOLILLA|M[OÓ]DULO|EJE(?:\s+TEM[AÁ]TICO)?|BLOQUE(?:\s+TEM[AÁ]TICO)?|GU[IÍ]A(?:\s+DE\s+APRENDIZAJE|\s+DE\s+ESTUDIO)?|PARTE|SECCI[OÓ]N|CAP[IÍ]TULO)\s*(?:N[°ºo\.]?\s*)?([IVXLCDM]+|\d+|[A-Z](?=[\.\:\-\s])|PRIMER[OA]?|SEGUND[OA]|TERCER[OA]?|CUART[OA]|QUINT[OA]|SEXT[OA]|S[EÉ]PTIM[OA]|OCTAV[OA]|NOVEN[OA]|D[EÉ]CIM[OA]|UNO|DOS|TRES|CUATRO|CINCO|SEIS|SIETE|OCHO|NUEVE|DIEZ)\b[\s\.\:\-—–]*(.*)$""",
+            pattern = """^\s*(?:(?:\d+[\.\-\)]\s*)?)(UNIDAD(?:\s+TEM[AÁ]TICA)?|BOLILLA|M[OÓ]DULO|EJE(?:\s+TEM[AÁ]TICO)?|BLOQUE(?:\s+TEM[AÁ]TICO)?|GU[IÍ]A(?:\s+DE\s+APRENDIZAJE|\s+DE\s+ESTUDIO)?|PARTE|SECCI[OÓ]N|CAP[IÍ]TULO)\s*(?:N\s*[°ºo\.]?\s*)?([IVXLCDM]+|\d+|[A-Z](?=[\.\:\-\s])|PRIMER[OA]?|SEGUND[OA]|TERCER[OA]?|CUART[OA]|QUINT[OA]|SEXT[OA]|S[EÉ]PTIM[OA]|OCTAV[OA]|NOVEN[OA]|D[EÉ]CIM[OA]|UNO|DOS|TRES|CUATRO|CINCO|SEIS|SIETE|OCHO|NUEVE|DIEZ)\b[\s\.\:\-—–]*(.*)$""",
             option = RegexOption.IGNORE_CASE,
         )
         private val DECIMAL_POINT_REGEX = Regex(
@@ -657,7 +687,7 @@ class CurricularSyllabusParser {
             option = RegexOption.IGNORE_CASE,
         )
         private val ORDINAL_POINT_REGEX = Regex(
-            pattern = """^\s*(?:(?:TEMA|PUNTO|SUBTEMA|CONTENIDO)\s*(\d{1,2}|[A-Z])|(\d{1,2})\s*[\)\.\-—–])\s*[\.\:\-—–]?\s*(.+)$""",
+            pattern = """^\s*(?:(?:TEMA|PUNTO|SUBTEMA|CONTENIDO)\b\s*(\d{1,2}|[A-Z])|(\d{1,2})\s*[\)\.\-—–])\s*[\.\:\-—–]?\s*(.+)$""",
             option = RegexOption.IGNORE_CASE,
         )
         private val LETTER_SUBPOINT_REGEX = Regex(
