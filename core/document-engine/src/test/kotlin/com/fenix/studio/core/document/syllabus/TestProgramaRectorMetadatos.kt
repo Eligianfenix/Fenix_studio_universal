@@ -102,6 +102,15 @@ class ProgramaRectorMetadatosTest {
             "La economía como ciencia de la realidad social",
             units[0].points[1].officialTitle,
         )
+        // El contenido completo no se recorta al título corto.
+        assertEquals(
+            "¿Qué es la economía? Concepto y objeto de la economía política.",
+            units[0].points[0].declaredContent,
+        )
+        assertEquals(
+            "La economía como ciencia de la realidad social.",
+            units[0].points[1].declaredContent,
+        )
         assertEquals(listOf("2.a", "2.b", "2.c"), units[1].points.map { it.pointCode })
         assertEquals("Demanda, oferta y precio", units[1].points[0].officialTitle)
         assertEquals("Mercado, concepto", units[1].points[1].officialTitle)

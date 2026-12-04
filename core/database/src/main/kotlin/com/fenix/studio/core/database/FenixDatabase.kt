@@ -50,7 +50,7 @@ import com.fenix.studio.core.database.rag.RagChunkDao
         ChunkEntity::class,
         ChunkFtsEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 @TypeConverters(FenixRoomConverters::class)
@@ -104,6 +104,27 @@ abstract class FenixDatabase : RoomDatabase() {
                     "CREATE INDEX IF NOT EXISTS " +
                         "index_processing_checkpoints_unit_id_point_code_stage " +
                         "ON processing_checkpoints (unit_id, point_code, stage)",
+                )
+            }
+        }
+
+        /**
+         * Migración explícita 2→3: conserva en `puntos_programa` el contenido oficial
+         * completo del punto, además del título corto. Sin esta columna la síntesis solo
+         * conocía la primera oración y podía dejar temas sin cubrir.
+         *
+         * Los puntos ya persistidos quedan con `point_content = ''`; la síntesis cae al
+         * `point_title`, que es el único dato que existía antes de esta migración.
+         * No se usa `fallbackToDestructiveMigration`.
+         */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE puntos_programa ADD COLUMN point_content TEXT NOT NULL DEFAULT ''",
+                )
+                db.execSQL(
+                    "UPDATE puntos_programa SET point_content = point_title " +
+                        "WHERE point_content = ''",
                 )
             }
         }

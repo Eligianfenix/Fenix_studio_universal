@@ -16,11 +16,11 @@ import androidx.room.Room
 /**
  * Única vía de construcción de la base relacional `fenix_studio.db`.
  *
- * Centraliza el `Room.databaseBuilder` (mismo nombre de archivo y misma migración
- * `FenixDatabase.MIGRATION_1_2`) para que **no exista más de una instancia por proceso**,
- * ya sea que la pida el grafo Hilt (`FenixDatabaseModule`) o un componente construido a
- * mano fuera de Hilt (el `PreIngestionViewModel` de `:feature:processor`, que se crea con
- * `persistent(context)` y no participa del contenedor).
+ * Centraliza el `Room.databaseBuilder` (mismo nombre de archivo y las mismas migraciones
+ * explícitas `FenixDatabase.MIGRATION_1_2` y `MIGRATION_2_3`) para que **no exista más de
+ * una instancia por proceso**, ya sea que la pida el grafo Hilt (`FenixDatabaseModule`) o
+ * un componente construido a mano fuera de Hilt (el `PreIngestionViewModel` de
+ * `:feature:processor`, que se crea con `persistent(context)` y no participa del contenedor).
  *
  * Doble-chequeo + `@Volatile`: en el caso raro de dos hilos compitiendo, solo uno abre Room;
  * el otro recibe la misma instancia ya creada. La base se cierra con el proceso (Room la
@@ -40,6 +40,6 @@ object FenixDatabaseProvider {
 
     private fun build(context: Context): FenixDatabase =
         Room.databaseBuilder(context.applicationContext, FenixDatabase::class.java, "fenix_studio.db")
-            .addMigrations(FenixDatabase.MIGRATION_1_2)
+            .addMigrations(FenixDatabase.MIGRATION_1_2, FenixDatabase.MIGRATION_2_3)
             .build()
 }

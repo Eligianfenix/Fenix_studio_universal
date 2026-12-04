@@ -67,6 +67,7 @@ class CatedraPreorderedMapMappingTest {
         val unit = ui.units.single()
         assertEquals(1, unit.unitNumber)
         assertEquals(2, unit.points.size)
+        assertEquals("1.1 contenido completo", unit.points[0].declaredContent)
         assertEquals("a.pdf", unit.points[0].documents.single().fileName)
         assertEquals(false, unit.points[0].documents.single().isSuggestion)
         assertEquals("b.pdf", unit.points[1].documents.single().fileName)
@@ -198,6 +199,7 @@ class CatedraPreorderedMapMappingTest {
         primaryConcepts = listOf(ConceptDescriptor("c", "concepto")),
         totalPropositions = 1,
         lexicalEntropy = 0.5,
+        declaredContent = "$code contenido completo",
     )
 
     private fun assignment(

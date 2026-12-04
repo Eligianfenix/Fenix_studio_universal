@@ -28,6 +28,7 @@ class StageSynthesisContractTest {
         unitTitle = "Unidad uno",
         pointCode = "1.1",
         pointTitle = "Punto uno",
+        declaredContent = "Concepto uno. Concepto dos. Concepto tres.",
         concepts = listOf("plazo", "trabajo final"),
         excerpts = listOf(
             SourceExcerpt(
@@ -183,6 +184,15 @@ class StageSynthesisContractTest {
         assertTrue(prompt.contains("PUNTO 1.1: Punto uno"))
         assertTrue(prompt.contains("apunte.pdf, pág. 3"))
         assertTrue(prompt.contains("es obligatorio presentar el trabajo final"))
+    }
+
+    @Test
+    fun `prompt declares the full official point content as expected coverage`() {
+        val prompt = StageSynthesisContract.userPrompt(context)
+
+        assertTrue(prompt.contains("CONTENIDO OFICIAL DEL PUNTO"))
+        assertTrue(prompt.contains("Concepto uno. Concepto dos. Concepto tres."))
+        assertTrue(prompt.contains("no es una cita"))
     }
 
     @Test

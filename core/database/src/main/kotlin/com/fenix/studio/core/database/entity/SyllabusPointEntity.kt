@@ -45,6 +45,12 @@ data class SyllabusPointEntity(
     val pointCode: String,
     @ColumnInfo(name = "point_title")
     val pointTitle: String,
+    /**
+     * Contenido oficial completo del punto tal como lo declara el programa. Se conserva
+     * aparte del título corto para que la síntesis no pierda la cobertura esperada.
+     */
+    @ColumnInfo(name = "point_content")
+    val pointContent: String = "",
     @ColumnInfo(name = "sequence_order")
     val sequenceOrder: Int,
     @ColumnInfo(name = "is_synthetic_density_subpoint")

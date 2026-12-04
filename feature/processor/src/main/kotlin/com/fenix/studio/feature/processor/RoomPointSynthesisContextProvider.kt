@@ -55,6 +55,7 @@ class RoomPointSynthesisContextProvider(
                 unitTitle = unit.unitTitle,
                 pointCode = point.pointCode,
                 pointTitle = point.pointTitle,
+                declaredContent = point.pointContent,
                 concepts = emptyList(),
                 excerpts = emptyList(),
             )
@@ -87,6 +88,7 @@ class RoomPointSynthesisContextProvider(
             unitTitle = unit.unitTitle,
             pointCode = point.pointCode,
             pointTitle = point.pointTitle,
+            declaredContent = point.pointContent,
             concepts = emptyList(),
             excerpts = excerpts,
         )

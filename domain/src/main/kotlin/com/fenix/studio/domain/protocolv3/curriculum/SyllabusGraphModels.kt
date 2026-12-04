@@ -47,6 +47,12 @@ data class SyllabusPoint(
     val totalPropositions: Int,
     val lexicalEntropy: Double,
     val syntheticSubpoints: List<SyllabusSubpoint> = emptyList(),
+    /**
+     * Contenido oficial completo declarado para el punto en el programa (todos los temas,
+     * no solo la primera oración). Se conserva para que la síntesis conozca la cobertura
+     * esperada; nunca se recorta al título.
+     */
+    val declaredContent: String = "",
 )
 
 /**

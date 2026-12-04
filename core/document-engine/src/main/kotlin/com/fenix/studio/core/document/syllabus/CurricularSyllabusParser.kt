@@ -356,6 +356,7 @@ class CurricularSyllabusParser {
                         primaryConcepts = pBuilder.concepts.toList(),
                         totalPropositions = pBuilder.concepts.sumOf { it.propositionCount }.coerceAtLeast(1),
                         lexicalEntropy = computeLexicalEntropy(allPointText),
+                        declaredContent = pBuilder.declaredContent,
                         syntheticSubpoints = pBuilder.subpoints.map { sBuilder ->
                             SyllabusSubpoint(
                                 subpointCode = sBuilder.displayCode,
@@ -619,7 +620,12 @@ class CurricularSyllabusParser {
             officialCode,
             segments.ifEmpty { listOf(mainTitle) },
         )
-        return PointBuilder(officialCode = officialCode, title = mainTitle, concepts = concepts)
+        return PointBuilder(
+            officialCode = officialCode,
+            title = mainTitle,
+            declaredContent = collapseWhitespace(rawTitleAndTopics),
+            concepts = concepts,
+        )
     }
 
     private fun appendAdditionalTopicsToPoint(pointBuilder: PointBuilder, extraLine: String) {
@@ -632,6 +638,10 @@ class CurricularSyllabusParser {
             pointBuilder.concepts.add(
                 buildConcept("CONC-${pointBuilder.officialCode.replace('.', '-')}-$conceptIndex", seg),
             )
+        }
+        val extraText = collapseWhitespace(extraLine)
+        if (extraText.isNotEmpty()) {
+            pointBuilder.declaredContent = (pointBuilder.declaredContent + " " + extraText).trim()
         }
     }
 
@@ -742,6 +752,7 @@ class CurricularSyllabusParser {
     private class PointBuilder(
         val officialCode: String,
         val title: String,
+        var declaredContent: String,
         val concepts: MutableList<ConceptDescriptor> = ArrayList(),
         val subpoints: MutableList<SubpointBuilder> = ArrayList(),
     )

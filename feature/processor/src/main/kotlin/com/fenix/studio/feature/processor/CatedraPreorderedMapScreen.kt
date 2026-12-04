@@ -170,6 +170,15 @@ fun CatedraPreorderedMapScreen(
                             style = typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.onSurface,
                         )
+                        if (point.declaredContent.isNotBlank() &&
+                            !point.declaredContent.equals(point.pointTitle, ignoreCase = true)
+                        ) {
+                            Text(
+                                text = point.declaredContent,
+                                style = typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
                         if (point.documents.isEmpty()) {
                             Text(
                                 text = "Sin documentos asignados.",

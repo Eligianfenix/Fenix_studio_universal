@@ -30,7 +30,7 @@ import javax.inject.Singleton
  * la que usa `PreIngestionViewModel.persistent` (fuera de Hilt), de modo que **no se duplique
  * la base**. La apertura sigue siendo `Room.databaseBuilder` **sin**
  * `fallbackToDestructiveMigration`: ante un cambio de esquema la única vía es una migración
- * explícita (`FenixDatabase.MIGRATION_1_2`).
+ * explícita (`FenixDatabase.MIGRATION_1_2`, `FenixDatabase.MIGRATION_2_3`).
  *
  * Tanto la edición `student` como `creator` reciben este módulo: la primera lo usará para
  * paquetes, la segunda para el motor de procesamiento.

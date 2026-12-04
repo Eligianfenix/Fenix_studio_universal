@@ -151,6 +151,7 @@ class CatedraPersistenceUseCase @Inject constructor(
                     catedraId = catedraId,
                     pointCode = point.pointCode,
                     pointTitle = point.officialTitle,
+                    pointContent = point.declaredContent.ifBlank { point.officialTitle },
                     sequenceOrder = sequence++,
                 )
                 for (subpoint in point.syntheticSubpoints) {
@@ -160,6 +161,7 @@ class CatedraPersistenceUseCase @Inject constructor(
                         catedraId = catedraId,
                         pointCode = subpoint.subpointCode,
                         pointTitle = subpoint.title,
+                        pointContent = subpoint.title,
                         sequenceOrder = sequence++,
                         isSyntheticDensitySubpoint = true,
                         parentPointId = parentPointId,

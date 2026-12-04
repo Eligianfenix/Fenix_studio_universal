@@ -63,6 +63,10 @@ class CatedraPersistenceUseCaseTest {
         assertEquals("1.1.a", sub.pointCode)
         assertEquals("Subpunto 1.1.a", sub.pointTitle)
         assertTrue(sub.isSyntheticDensitySubpoint)
+
+        // El contenido oficial completo se persiste; si falta, cae al título corto.
+        assertEquals("Punto 1.1: contenido completo declarado.", parents[0].pointContent)
+        assertEquals("Punto 1.2", parents[1].pointContent)
     }
 
     @Test
@@ -256,6 +260,7 @@ class CatedraPersistenceUseCaseTest {
                         primaryConcepts = listOf(ConceptDescriptor("c1", "concepto uno")),
                         totalPropositions = 2,
                         lexicalEntropy = 0.5,
+                        declaredContent = "Punto 1.1: contenido completo declarado.",
                         syntheticSubpoints = listOf(
                             SyllabusSubpoint(
                                 subpointCode = "1.1.a",

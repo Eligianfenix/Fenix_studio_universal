@@ -51,6 +51,8 @@ data class CatedraUnitUi(
 data class CatedraPointUi(
     val pointCode: String,
     val pointTitle: String,
+    /** Contenido oficial completo del punto; puede coincidir con el título corto. */
+    val declaredContent: String = "",
     val documents: List<CatedraDocumentUi>,
 )
 
@@ -86,6 +88,7 @@ fun buildCatedraPreorderedMapUi(bundle: CatedraProposalBundle): CatedraPreordere
             CatedraPointUi(
                 pointCode = point.pointCode,
                 pointTitle = point.officialTitle,
+                declaredContent = point.declaredContent,
                 documents = byPoint[point.pointCode].orEmpty().map { it.toDocumentUi() },
             )
         }

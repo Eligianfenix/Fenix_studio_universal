@@ -37,6 +37,11 @@ data class PointSynthesisContext(
     val unitTitle: String,
     val pointCode: String,
     val pointTitle: String,
+    /**
+     * Contenido oficial completo declarado en el programa para este punto. Describe la
+     * cobertura esperada; no es una cita de la fuente y no debe declararse como `FUENTE`.
+     */
+    val declaredContent: String = "",
     val concepts: List<String>,
     val excerpts: List<SourceExcerpt>,
 )
@@ -127,6 +132,8 @@ object StageSynthesisContract {
         appendLine("   SINTESIS si lo redactaste a partir de los pasajes.")
         appendLine("4. Etiquetá la proposición con una sola de las seis etiquetas canónicas.")
         appendLine("5. Respondé solo con el formato pedido, sin explicaciones ni markdown.")
+        appendLine("6. El CONTENIDO OFICIAL DEL PUNTO describe la cobertura esperada del programa:")
+        appendLine("   usalo para verificar que no falte ningún tema, pero no lo cites como fuente.")
         appendLine("ETIQUETAS CANÓNICAS:")
         OntologicalPropositionTag.entries.forEach { tag ->
             appendLine("   ${tag.wireLabel}")
@@ -143,6 +150,12 @@ object StageSynthesisContract {
         appendLine("AULA: ${context.classroomTitle}")
         appendLine("UNIDAD ${context.unitNumber}: ${context.unitTitle}")
         appendLine("PUNTO ${context.pointCode}: ${context.pointTitle}")
+        if (context.declaredContent.isNotBlank() &&
+            !context.declaredContent.equals(context.pointTitle, ignoreCase = true)
+        ) {
+            appendLine("CONTENIDO OFICIAL DEL PUNTO (cobertura esperada, no es una cita):")
+            appendLine(context.declaredContent)
+        }
         if (context.concepts.isNotEmpty()) {
             appendLine("CONCEPTOS DECLARADOS: ${context.concepts.joinToString(", ")}")
         }
